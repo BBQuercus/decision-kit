@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Decision Round</title>
+<link rel="manifest" href="../../../assets/manifest.webmanifest"><link rel="apple-touch-icon" href="../../../assets/apple-touch-icon.png">
+<link rel="icon" href="../../../assets/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Decide"><meta name="theme-color" content="#111113">
+<!-- The decision page. Served by `decide serve` for every round folder; reads ./round.json, autosaves ./picks and ./notes. -->
+<style>
+/* Green = picked (and done in the nav), amber = recommended (dashed: suggested, not saved yet), red only for «changed» arrows. */
+:root {
+  --bg: #f6f6f4; --card: #fff; --ink: #18181b; --muted: #6b7280; --line: #e4e4e0; --hl: #eeeeea;
+  --ok: #16a34a; --pick-bg: #e8f6ec; --star: #b45309; --changed: #e11d48; --look: #2563eb; --critique: #d97706;
+  --add: #dcfce7; --add-ink: #166534; --del: #fee2e2; --del-ink: #991b1b;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111113; --card: #1b1b1f; --ink: #f4f4f5; --muted: #a1a1aa; --line: #2e2e33; --hl: #26262b;
+  --ok: #22c55e; --pick-bg: #12301d; --star: #f59e0b; --add: #12301d; --add-ink: #86efac; --del: #3b1418; --del-ink: #fca5a5; } }
+:root[data-theme="dark"] { --bg: #111113; --card: #1b1b1f; --ink: #f4f4f5; --muted: #a1a1aa; --line: #2e2e33; --hl: #26262b;
+  --ok: #22c55e; --pick-bg: #12301d; --star: #f59e0b; --add: #12301d; --add-ink: #86efac; --del: #3b1418; --del-ink: #fca5a5; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+button { font: inherit; color: inherit; cursor: pointer; }
+a { color: inherit; text-underline-offset: 3px; text-decoration-color: var(--muted); }
+kbd { font: 600 11px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--card); }
+.muted { color: var(--muted); }
+.star { color: var(--star); }
+
+/* The page scrolls only vertically, also on a phone (and in iPhone Mirroring on a Mac, where a
+   sideways drag is awkward): nothing below is a sideways scroller – the nav wraps, cards and
+   compare sides stack, and every visual scales to its column. */
+nav { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
+nav .pg { display: flex; align-items: center; gap: 4px; }
+nav .pg button { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); }
+nav .pg b { font: 600 14px ui-monospace, monospace; padding: 0 6px; min-width: 64px; text-align: center; }
+nav .dots { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; }
+/* Dots that do not fit beside the pager (fitNav) move to their own row below and wrap, so every block stays reachable. */
+nav.many .dots { order: 9; flex-basis: 100%; flex-wrap: wrap; }
+nav .dot { flex: 0 0 20px; height: 28px; border: 0; background: none; padding: 0; display: grid; place-items: center; }
+nav .dot::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
+nav .dot.done::before { background: var(--ok); }
+nav .dot.sug::before { background: none; border: 1.5px dashed var(--star); width: 7px; height: 7px; }
+nav .dot.cur::before { outline: 2px solid var(--ink); outline-offset: 2px; }
+nav .rev { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); font-size: 14px; }
+nav .rev.cur { border-color: var(--ink); }
+/* Save status: a pill that floats under the nav, out of the layout, so a save never moves the nav or the page. */
+nav .saved { position: absolute; top: calc(100% + 6px); right: 16px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: 12px; box-shadow: 0 1px 4px rgb(0 0 0 / .1); pointer-events: none; opacity: 0; transition: opacity .3s; }
+nav .saved.show { opacity: 1; }
+nav .saved.err { color: #fff; background: var(--changed); border-color: var(--changed); } /* white on red: 4.7:1 in both themes */
+
+main { max-width: 1200px; margin: 0 auto; padding: 20px 16px calc(40px + env(safe-area-inset-bottom)); }
+h1 { font-size: 22px; margin: 0; }
+.q { font-size: 16px; margin: 4px 0 14px; }
+.call { border-left: 3px solid var(--star); background: var(--card); border-radius: 0 10px 10px 0; padding: 10px 14px; margin: 0 0 18px; max-width: 900px; }
+
+/* --colw: a phone-shaped visual that fits the viewport height below the nav and the card header */
+:root { --colw: max(180px, min(320px, calc((100vh - 290px) * 0.462))); --gut: 34px; }
+/* Pick blocks: each option is one card – header, picture, and the notes for its own arrows. */
+.cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+.cards.wide { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 13px; display: grid; gap: 12px; align-content: start; }
+.card.on { border: 2px solid var(--ok); padding: 12px; background: var(--pick-bg); }
+.card.sug { border: 2px dashed var(--star); padding: 12px; }
+.pickarea { border: 0; background: none; padding: 0; text-align: left; display: grid; gap: 10px; }
+.hd { display: flex; align-items: center; gap: 10px; }
+.hd b { font-size: 16px; }
+.rec { margin-left: auto; font-size: 12px; color: var(--star); border: 1px solid currentColor; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.radio { flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line); }
+.on .radio { border: 6px solid var(--ok); }
+.phone .fig { width: 100%; max-width: calc(var(--colw) + 2 * var(--gut)); justify-self: center; margin: 0 auto; }
+
+/* Question, compare and info blocks: the options as a row of choices under the question. */
+.choices { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+.choice { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 9px 14px 9px 10px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); max-width: 100%; }
+.choice.on { border-color: var(--ok); background: var(--pick-bg); }
+.choice.sug { border-style: dashed; border-color: var(--star); }
+.choice .radio { margin-top: 1px; }
+.choice small { display: block; color: var(--muted); }
+
+.fig { margin: 0; display: grid; gap: 6px; align-content: start; }
+.fig .side { font: 700 11px ui-monospace, monospace; text-transform: uppercase; color: var(--muted); letter-spacing: .04em; }
+.vis { position: relative; }
+.gut .vis, .gut .fig .side { margin: 0 var(--gut); } /* room for the arrow badges, on every visual of the block so all keep one size */
+.vis .clip { position: relative; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: var(--card); }
+.vis img { display: block; width: 100%; height: auto; }
+.vis .frame { position: relative; overflow: hidden; }
+.vis iframe { border: 0; transform-origin: 0 0; position: absolute; left: 0; top: 0; pointer-events: none; background: #fff; }
+.vis svg.marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; transition: opacity .15s; }
+body.nomarks svg.marks { opacity: 0; }
+/* Arrows get out of the way: hidden while the mouse is over the image, or while a finger holds it. */
+@media (hover: hover) { .vis:hover svg.marks { opacity: 0; } }
+.vis.peek svg.marks { opacity: 0; }
+.vis .stamp { position: absolute; right: 6px; bottom: 6px; font: 600 10px ui-monospace, monospace; background: #000a; color: #fff; padding: 1px 6px; border-radius: 6px; }
+.mark { transition: opacity .15s; }
+.dim .mark { opacity: .18; } .dim .mark.on { opacity: 1; }
+
+.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.cmp.phone { grid-template-columns: repeat(2, minmax(0, calc(var(--colw) + 2 * var(--gut)))); justify-content: center; }
+.cmp.single.phone { grid-template-columns: minmax(0, calc(var(--colw) + 2 * var(--gut))); }
+.cmp.single.wide { grid-template-columns: 1fr; }
+.solo { margin: 0 0 12px; }
+.solo.phone { max-width: calc(var(--colw) + 2 * var(--gut)); }
+@media (max-width: 700px) {
+  /* One under the other, full width – scroll down to compare. */
+  .cmp, .cmp.phone, .cmp.single.phone { grid-template-columns: minmax(0, 1fr); }
+}
+
+.notes { list-style: none; padding: 0; margin: 0; display: grid; gap: 2px; }
+.notes li { display: flex; gap: 8px; align-items: baseline; padding: 4px 6px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+.notes li.on { background: var(--hl); }
+.notes .n { flex: 0 0 22px; height: 22px; border-radius: 50%; color: #fff; font: 700 12px/22px ui-monospace, monospace; text-align: center; }
+.notes .tag { font: 600 11px ui-monospace, monospace; text-transform: uppercase; }
+.info { font-size: 17px; max-width: 760px; overflow-wrap: anywhere; }
+.info img, .info video, .info iframe, .info table { max-width: 100%; }
+
+.keys { font-size: 12px; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--line); }
+@media (hover: none) { .keys { display: none; } }
+
+table.rev { border-collapse: collapse; width: 100%; max-width: 760px; margin-top: 12px; }
+table.rev td { padding: 10px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.reply { margin-top: 18px; max-width: 760px; }
+.confirm { margin-top: 18px; padding: 12px 18px; border: 0; border-radius: 12px; background: var(--ok); color: #fff; font-weight: 700; font-size: 16px; }
+
+/* Note for the agent: always open on every block, autosaved. */
+.notebox { margin: 0 0 18px; max-width: 760px; }
+.notebox label { display: block; font-size: 13px; color: var(--muted); margin: 0 0 4px; }
+.notebox textarea { width: 100%; min-height: 64px; font: 16px/1.4 system-ui, -apple-system, sans-serif; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); resize: vertical; }
+.notebox textarea:focus { outline: none; border-color: var(--ink); }
+.rnote { color: var(--muted); font-size: 14px; white-space: pre-wrap; margin-top: 4px; }
+
+/* Text files: code, diffs, Markdown and tables. Long lines wrap – nothing scrolls sideways. */
+.txt { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.txt .fname { padding: 8px 12px; border-bottom: 1px solid var(--line); font: 600 12.5px ui-monospace, monospace; overflow-wrap: anywhere; }
+.txt .fname .a { color: var(--add-ink); } .txt .fname .d { color: var(--del-ink); }
+.txt .meta { padding: 8px 12px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); }
+.txt .b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: #fff; font: 700 11px ui-monospace, monospace; vertical-align: middle; margin-right: 2px; }
+.txt .b.on { outline: 2px solid var(--ink); outline-offset: 1px; }
+table.code { width: 100%; border-collapse: collapse; font: 12.5px/1.55 ui-monospace, "SF Mono", Menlo, monospace; }
+table.code td { padding: 0 8px; vertical-align: top; }
+table.code td.g { width: 1%; padding: 1px 0 0 6px; white-space: nowrap; }
+table.code td.ln { width: 1%; padding: 0 4px; color: var(--muted); text-align: right; font-size: 11px; user-select: none; }
+table.code td.t { white-space: pre-wrap; overflow-wrap: anywhere; }
+table.code tr.add { background: var(--add); } table.code tr.add td.t { color: var(--add-ink); }
+table.code tr.del { background: var(--del); } table.code tr.del td.t { color: var(--del-ink); }
+table.code tr.fold td { color: var(--muted); background: var(--hl); font: 12px system-ui, sans-serif; padding: 3px 10px; cursor: pointer; }
+.md { padding: 4px 16px 12px; font-size: 15px; overflow-wrap: anywhere; }
+.md h1, .md h2, .md h3, .md h4 { margin: 14px 0 6px; line-height: 1.25; } .md h1 { font-size: 22px; } .md h2 { font-size: 19px; } .md h3, .md h4 { font-size: 16px; }
+.md code { font: 13px ui-monospace, monospace; background: var(--hl); padding: 1px 4px; border-radius: 4px; }
+.md pre { background: var(--hl); padding: 10px 12px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.md pre code { background: none; padding: 0; }
+.md blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid var(--line); color: var(--muted); }
+ins { background: var(--add); color: var(--add-ink); text-decoration: none; border-radius: 3px; }
+del { background: var(--del); color: var(--del-ink); border-radius: 3px; }
+table.tbl { border-collapse: collapse; width: 100%; font: 13px ui-monospace, "SF Mono", Menlo, monospace; }
+.tbl th, .tbl td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.tbl th { font: 600 11px ui-monospace, monospace; color: var(--muted); text-transform: uppercase; }
+.tbl td.num, .tbl th.num { text-align: right; }
+.tbl td.g { width: 1%; white-space: nowrap; }
+.tbl td.ch { background: var(--add); } .tbl td.ch s { color: var(--muted); font-size: 11px; margin-right: 4px; }
+.tbl tr.new td { background: var(--add); } .tbl tr.gone td { background: var(--del); color: var(--del-ink); text-decoration: line-through; }
+/* Narrow screens: every row becomes a small card of «column  value» lines, so wide tables never clip. */
+@media (max-width: 700px) {
+  table.tbl, .tbl tbody, .tbl tr, .tbl td { display: block; }
+  .tbl thead { display: none; }
+  .tbl tr { padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  .tbl td { border: 0; padding: 2px 8px; display: flex; gap: 12px; justify-content: space-between; text-align: right; }
+  .tbl td::before { content: attr(data-l); font: 600 11px ui-monospace, monospace; color: var(--muted); text-transform: uppercase; text-align: left; }
+  .tbl td.g { width: auto; justify-content: flex-start; } .tbl td.g::before { content: none; } .tbl td.g:empty { display: none; }
+}
+</style></head>
+<body>
+<nav id="nav"></nav>
+<main id="m"><p class="muted">Loading…</p></main>
+<script>
+if (!location.pathname.endsWith('/')) location.replace(location.pathname + '/' + location.hash);
+const DEVICE = { phone: [390, 844], tablet: [1180, 820], desktop: [1440, 900] };
+const L = i => String.fromCharCode(65 + i);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+let R, picks = {}, noteText = {}, cur = 0, focus = 0, view = 0; // view: 0 side by side, 1 after, 2 before (compare blocks)
+
+Promise.all(['round.json', 'picks', 'notes'].map(u => fetch(u).then(r => r.json()))).then(([spec, p, nt]) => {
+  R = spec; picks = p; noteText = nt; document.title = R.title;
+  cur = Math.min(+(location.hash.slice(1) || 1) - 1, R.blocks.length); if (!(cur >= 0)) cur = 0;
+  render();
+});
+
+// Preselection: a before/after compare, and every block of a sign-off round, shows its
+// recommendation as a suggestion (dashed). A suggestion is not a pick and is not saved.
+// «Confirm» on the Review page saves all open suggestions at once; the reviewer's own picks stay.
+// Mocks and open questions get no suggestion: there reviewers often pick against the recommendation.
+const isSignoff = () => /sign-?off/i.test(R.title + ' ' + location.pathname);
+const suggest = i => { const b = R.blocks[i]; return !picks[i + 1] && b.recommend && b.options && (b.kind === 'compare' || isSignoff()) ? b.recommend : null; };
+function confirmAll() { R.blocks.forEach((b, i) => { const s = suggest(i); if (s) picks[i + 1] = s; }); render(); save(); }
+// Pick state of option letter l in the current block: ' on' (picked), ' sug' (suggested) or ''.
+const state = l => picks[cur + 1] === l ? ' on' : suggest(cur) === l ? ' sug' : '';
+
+// All marks of a block share one numbering (1, 2, …), so «arrow 3» is unique per block.
+function blockMarks(b) {
+  const vs = b.kind === 'pick' ? b.options : b.kind === 'compare' ? [b.before, b.after] : b.visual ? [b.visual] : [];
+  const out = []; vs.forEach(v => (v.marks || []).forEach(m => out.push(m))); return out;
+}
+
+const VIS = {}; // visual element id -> { v, first }: which spec visual it shows and its first mark number
+// One picture (image or HTML mock) with its arrow layer; `side` is a caption above it (BEFORE / AFTER).
+function visual(v, device, side, firstMark) {
+  const commit = v.commit || R.commit;
+  const id = 'v' + Math.random().toString(36).slice(2);
+  VIS[id] = { v, first: firstMark };
+  if (v.file) return '<figure class="fig">' + (side ? '<figcaption class="side">' + esc(side) + '</figcaption>' : '') +
+    '<div class="txt" id="' + id + '"><div class="meta">Loading ' + esc(v.file) + '…</div></div></figure>';
+  const media = v.img ? '<img src="' + esc(v.img) + '" alt="" onload="sizeMarks(\'' + id + '\', this.naturalHeight / this.naturalWidth)">'
+    : '<div class="frame" data-src="' + esc(v.src) + '" data-device="' + device + '"></div>';
+  return '<figure class="fig">' + (side ? '<figcaption class="side">' + esc(side) + '</figcaption>' : '') +
+    '<div class="vis" id="' + id + '"><div class="clip">' + media + (commit ? '<span class="stamp">' + esc(commit) + '</span>' : '') +
+    '</div><svg class="marks"></svg></div></figure>';
+}
+
+// HTML mocks render at true device size, scaled to the column width.
+function sizeFrames() {
+  document.querySelectorAll('.frame').forEach(f => {
+    const [w, h] = DEVICE[f.dataset.device] || DEVICE.phone, s = f.clientWidth / w;
+    if (!f.firstChild) f.innerHTML = '<iframe src="' + f.dataset.src + '" width="' + w + '" height="' + h + '"></iframe>';
+    f.style.height = (h * s) + 'px'; f.firstChild.style.transform = 'scale(' + s + ')';
+    sizeMarks(f.closest('.vis').id, h / w);
+  });
+}
+function layout() {
+  sizeFrames(); fillTexts();
+  document.querySelectorAll('.vis img').forEach(img => { if (img.complete && img.naturalWidth) img.onload(); });
+}
+
+// Arrows: a numbered badge in the gutter beside the picture, a thin line to a ring round the target,
+// so nothing covers what the arrow points at. The badge sits on the target's side (tail e/w overrides)
+// at the target's height; badges on one side are pushed apart so they never overlap.
+const markSide = m => /e/.test(m.tail || '') ? 'r' : /w/.test(m.tail || '') ? 'l' : m.x < 50 ? 'l' : 'r';
+function sizeMarks(id, ratio) {
+  const el = document.getElementById(id); if (!el || !VIS[id]) return;
+  const { v, first } = VIS[id]; if (!(v.marks || []).length) return;
+  const W = 1000, H = W * ratio, px = W / (el.clientWidth || 300); // viewBox units per CSS pixel
+  const r = 11 * px, ring = 13 * px, sw = 1.5 * px;
+  const ms = v.marks.map((m, i) => ({ m, n: first + i, side: markSide(m), tx: m.x / 100 * W, ty: m.y / 100 * H }));
+  for (const side of ['l', 'r']) {
+    // Badges stay between the top and bottom edge (centre r from each). If the normal spacing does not
+    // fit the picture height, they move closer together and may overlap.
+    const stack = ms.filter(p => p.side === side).sort((a, b) => a.ty - b.ty);
+    const step = stack.length > 1 ? Math.min(2 * r + 4 * px, (H - 2 * r) / (stack.length - 1)) : 0;
+    let last = r - step;
+    stack.forEach(p => { p.cy = Math.max(p.ty, last + step); last = p.cy; });
+    let limit = H - r;
+    stack.reverse().forEach(p => { p.cy = Math.max(r, Math.min(p.cy, limit)); limit = p.cy - step; });
+  }
+  let s = '<svg class="marks" viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">';
+  ms.forEach(({ m, n, side, tx, ty, cy }) => {
+    const color = 'var(--' + (m.tag || 'changed') + ')', cx = side === 'l' ? -(r + 8 * px) : W + r + 8 * px;
+    const a = Math.atan2(ty - cy, tx - cx);
+    s += '<g class="mark' + (focus === n ? ' on' : '') + '" data-n="' + n + '">' +
+      '<line x1="' + (cx + Math.cos(a) * r) + '" y1="' + (cy + Math.sin(a) * r) + '" x2="' + (tx - Math.cos(a) * ring) + '" y2="' + (ty - Math.sin(a) * ring) +
+      '" stroke="' + color + '" stroke-width="' + sw + '" stroke-linecap="round"/>' +
+      '<circle cx="' + tx + '" cy="' + ty + '" r="' + ring + '" fill="none" stroke="' + color + '" stroke-width="' + sw * 1.2 + '"/>' +
+      '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + color + '"/>' +
+      '<text x="' + cx + '" y="' + cy + '" fill="#fff" font-family="ui-monospace,monospace" font-weight="800" font-size="' + r * 1.1 + '" text-anchor="middle" dominant-baseline="central">' + n + '</text></g>';
+  });
+  el.querySelector('svg.marks').outerHTML = s + '</svg>';
+  el.classList.toggle('dim', focus > 0);
+}
+
+// The notes for one visual's arrows, numbered from `first`; click one to highlight its arrow.
+function notes(v, first) {
+  const ms = v.marks || []; if (!ms.length) return '';
+  return '<ol class="notes">' + ms.map((m, i) => {
+    const n = first + i, tag = m.tag || 'changed';
+    return '<li class="' + (focus === n ? 'on' : '') + '" onclick="setFocus(' + n + ')"><span class="n" style="background:var(--' + tag + ')">' + n +
+      '</span><span><span class="tag" style="color:var(--' + tag + ')">' + tag + '</span> ' + esc(m.text) + '</span></li>';
+  }).join('') + '</ol>';
+}
+
+// ---- Text files: code, Markdown, CSV/TSV/JSON tables, and their diffs in compare blocks ----
+const ext = f => (String(f).split('.').pop() || '').toLowerCase();
+const textKind = f => /^(md|markdown)$/.test(ext(f)) ? 'md' : /^(csv|tsv|json)$/.test(ext(f)) ? 'table' : 'code';
+const isNum = v => v != null && String(v).trim() !== '' && !isNaN(+v);
+// Marks on a text visual by line: { line: [[mark number, tag], …] }, numbered from `first`.
+function markMap(v, first) { const m = {}; (v.marks || []).forEach((k, i) => (m[k.line] ||= []).push([first + i, k.tag || 'changed'])); return m; }
+const badges = (mm, line) => (mm[line] || []).map(([n, tag]) => '<span class="b' + (focus === n ? ' on' : '') + '" style="background:var(--' + tag +
+  ')" onclick="event.stopPropagation(); setFocus(' + n + ')">' + n + '</span>').join('');
+
+// Fetched texts by URL. Drawing is synchronous once a text is here, so a re-render (pick, arrow focus) keeps the scroll position.
+const TXT = {};
+function need(urls) {
+  const miss = urls.filter(u => !(u in TXT));
+  return miss.length ? Promise.all(miss.map(u => fetch(u).then(r => r.ok ? r.text() : Promise.reject(new Error(u + ': HTTP ' + r.status))).then(t => { TXT[u] = t; }))) : null;
+}
+const diffUrl = (a, b, by) => 'diff?by=' + by + '&a=' + encodeURIComponent(a) + '&b=' + encodeURIComponent(b);
+function fillTexts() {
+  document.querySelectorAll('.txt[id]').forEach(el => {
+    const s = VIS[el.id]; if (!s) return;
+    const kind = textKind((s.after || s.v).file);
+    const urls = !s.after ? [s.v.file] : kind === 'table' ? [s.before.file, s.after.file] : [diffUrl(s.before.file, s.after.file, kind === 'md' ? 'words' : 'lines')];
+    const fail = e => { el.innerHTML = '<div class="meta">' + esc(e.message) + '</div>'; };
+    const draw = () => { try { el.innerHTML = s.after ? diffView(s.before, s.after, urls) : fileView(s.v, s.first, TXT[s.v.file]); } catch (e) { fail(e); } };
+    const p = need(urls); if (p) p.then(draw, fail); else draw();
+  });
+}
+
+function fileView(v, first, text) {
+  const mm = markMap(v, first), head = '<div class="fname">' + esc(v.file) + '</div>', kind = textKind(v.file);
+  if (kind === 'md') return head + '<div class="md">' + md(text, mm) + '</div>';
+  const t = kind === 'table' && parseTable(text, ext(v.file));
+  if (t) return head + tableHTML(t.cols, t.rows.map((r, i) => '<tr><td class="g">' + badges(mm, i + 1) + '</td>' + cells(t.cols, r) + '</tr>').join('')) +
+    '<div class="meta">' + t.rows.length + ' rows × ' + t.cols.length + ' columns</div>';
+  return head + codeHTML(text.replace(/\n$/, '').split('\n').map((l, i) => row('', i + 1, 0, '', l, mm, {})).join(''));
+}
+
+function diffView(before, after, urls) {
+  const mb = markMap(before, 1), ma = markMap(after, 1 + (before.marks || []).length), kind = textKind(after.file);
+  const head = extra => '<div class="fname">' + (before.file === after.file ? esc(after.file) : esc(before.file) + ' → ' + esc(after.file)) + (extra || '') + '</div>';
+  if (kind === 'table') {
+    const a = parseTable(TXT[urls[0]], ext(before.file)), b = parseTable(TXT[urls[1]], ext(after.file));
+    if (!a || !b) throw new Error('not a table: ' + (a ? after.file : before.file));
+    return head() + cellDiff(a, b, mb, ma);
+  }
+  const ops = JSON.parse(TXT[urls[0]]);
+  if (kind === 'md') {
+    return head() + '<div class="md">' + md(redline(ops)).replace(/\u0001/g, '<ins>').replace(/\u0002/g, '</ins>').replace(/\u0003/g, '<del>').replace(/\u0004/g, '</del>') + '</div>';
+  }
+  let rows = '', adds = 0, dels = 0;
+  ops.forEach((op, k) => {
+    if (op.op === 'delete') { dels += op.items.length; op.items.forEach((t, i) => rows += row('del', op.a0 + i + 1, 0, '−', t, mb, ma)); return; }
+    if (op.op === 'insert') { adds += op.items.length; op.items.forEach((t, i) => rows += row('add', 0, op.b0 + i + 1, '+', t, mb, ma)); return; }
+    // Unchanged run: keep 3 lines of context next to each change, fold the middle unless an arrow points into it.
+    const n = op.items.length, from = k === 0 ? 0 : 3, to = k === ops.length - 1 ? n : n - 3;
+    const marked = i => mb[op.a0 + i + 1] || ma[op.b0 + i + 1];
+    const fold = to - from >= 4 && !op.items.slice(from, to).some((_, i) => marked(from + i));
+    op.items.forEach((t, i) => {
+      if (fold && i === from) rows += '</tbody><tbody><tr class="fold" onclick="event.stopPropagation(); unfold(this)"><td colspan="4">⋯ ' + (to - from) + ' unchanged lines</td></tr></tbody><tbody hidden>';
+      rows += row('', op.a0 + i + 1, op.b0 + i + 1, ' ', t, mb, ma);
+      if (fold && i === to - 1) rows += '</tbody><tbody>';
+    });
+  });
+  return head(' <span class="a">+' + adds + '</span> <span class="d">−' + dels + '</span>') + (adds + dels ? codeHTML(rows) : '<div class="meta">No changes.</div>');
+}
+function unfold(tr) { const t = tr.closest('tbody'); t.nextElementSibling.hidden = false; t.remove(); }
+const codeHTML = rows => '<table class="code"><tbody>' + rows + '</tbody></table>';
+// One code line: o/n are the before/after line numbers (0 = none); a diff shows both number columns.
+function row(cls, o, n, sign, text, mb, ma) {
+  const diff = sign !== '';
+  return '<tr class="' + cls + '"><td class="g">' + (diff ? (o ? badges(mb, o) : '') + (n ? badges(ma, n) : '') : badges(mb, o)) + '</td><td class="ln">' + (o || '') + '</td>' +
+    (diff ? '<td class="ln">' + (n || '') + '</td>' : '') + '<td class="t">' + (diff ? sign + ' ' : '') + esc(text) + '</td></tr>';
+}
+
+// Markdown source with changed word runs wrapped in sentinels (\u0001 ins \u0002, \u0003 del \u0004), one wrap per
+// line, so a tag never spans two blocks. A line's list/heading/quote marker stays outside, so the block still parses.
+function redline(ops) {
+  let s = '';
+  const wrap = (txt, o, c) => txt.split('\n').map((seg, i) => {
+    if (!seg.trim()) return seg;
+    const m = (i > 0 || s === '' || s.endsWith('\n')) && seg.match(/^(\s*(?:[-*+]|\d+\.|#{1,6}|>)\s+)([\s\S]*)$/);
+    return m ? m[1] + (m[2] ? o + m[2] + c : '') : o + seg + c;
+  }).join('\n');
+  ops.forEach(op => { const t = op.items.join(''); s += op.op === 'equal' ? t : op.op === 'insert' ? wrap(t, '\u0001', '\u0002') : wrap(t, '\u0003', '\u0004'); });
+  return s;
+}
+
+// A small Markdown renderer: headings, paragraphs, lists, quotes, fenced code, rules; inline code, bold, italic, links.
+// `mm` puts a mark's badge at the start of the block that holds its line.
+function md(src, mm = {}) {
+  const lines = src.replace(/\r/g, '').split('\n'); let out = '', i = 0;
+  const bad = (a, b) => { let h = ''; for (let l = a; l <= b; l++) h += badges(mm, l); return h; };
+  const inl = s => s.split(/(`[^`]+`)/).map((p, k) => k % 2 ? '<code>' + esc(p.slice(1, -1)) + '</code>' : esc(p)
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, u) => '<a href="' + (/^(https?:|#|\/|\.)/.test(u) ? u : '#') + '" target="_blank" rel="noopener">' + t + '</a>')).join('');
+  const LIST = /^\s*([-*+]|\d+\.)\s+/, START = /^(#{1,6}\s|\s*(```|~~~)|\s*([-*+]|\d+\.)\s|\s*>)/;
+  while (i < lines.length) {
+    const l = lines[i], start = i + 1; let m;
+    if (!l.trim()) { i++; continue; }
+    if ((m = l.match(/^\s*(```|~~~)/))) {
+      const body = []; i++;
+      while (i < lines.length && !lines[i].trim().startsWith(m[1])) body.push(lines[i++]);
+      i++; out += '<pre>' + bad(start, i) + '<code>' + esc(body.join('\n')) + '</code></pre>';
+    } else if ((m = l.match(/^(#{1,6})\s+(.*)$/))) {
+      out += '<h' + m[1].length + '>' + bad(start, start) + inl(m[2]) + '</h' + m[1].length + '>'; i++;
+    } else if (/^\s*([-*_])\s*\1\s*\1[\s*_-]*$/.test(l)) {
+      out += '<hr>'; i++;
+    } else if (LIST.test(l)) {
+      const tag = /^\s*\d/.test(l) ? 'ol' : 'ul'; let items = '';
+      while (i < lines.length && LIST.test(lines[i])) { items += '<li>' + bad(i + 1, i + 1) + inl(lines[i].replace(LIST, '')) + '</li>'; i++; }
+      out += '<' + tag + '>' + items + '</' + tag + '>';
+    } else if (/^\s*>/.test(l)) {
+      const body = []; while (i < lines.length && /^\s*>/.test(lines[i])) body.push(lines[i++].replace(/^\s*>\s?/, ''));
+      out += '<blockquote>' + bad(start, i) + inl(body.join(' ')) + '</blockquote>';
+    } else {
+      const body = [lines[i++]]; while (i < lines.length && lines[i].trim() && !START.test(lines[i])) body.push(lines[i++]);
+      out += '<p>' + bad(start, i) + inl(body.join('\n')) + '</p>';
+    }
+  }
+  return out;
+}
+
+// CSV/TSV (quoted cells allowed) or JSON (array of objects or array of arrays) → { cols, rows }; null if it is not a table.
+function parseTable(text, ex) {
+  const str = c => c == null ? '' : typeof c === 'object' ? JSON.stringify(c) : String(c);
+  if (ex === 'json') {
+    let d; try { d = JSON.parse(text); } catch { return null; }
+    if (!Array.isArray(d) || !d.length) return null;
+    if (d.every(Array.isArray)) return { cols: d[0].map(str), rows: d.slice(1).map(r => r.map(str)) };
+    if (!d.every(r => r && typeof r === 'object')) return null;
+    const cols = [...new Set(d.flatMap(Object.keys))];
+    return { cols, rows: d.map(r => cols.map(c => str(r[c]))) };
+  }
+  const sep = ex === 'tsv' ? '\t' : ',', rows = []; let rw = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c !== '"') cell += c; else if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+    else if (c === '"') q = true;
+    else if (c === sep) { rw.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; rw.push(cell); rows.push(rw); rw = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell || rw.length) { rw.push(cell); rows.push(rw); }
+  const good = rows.filter(r => r.length > 1 || r[0] !== '');
+  return good.length ? { cols: good[0], rows: good.slice(1) } : null;
+}
+const tableHTML = (cols, body) => '<table class="tbl"><thead><tr><th class="g"></th>' + cols.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' + body + '</tbody></table>';
+const td = (col, html, cls) => '<td class="' + (cls || '') + '" data-l="' + esc(col) + '">' + html + '</td>';
+const cells = (cols, r) => cols.map((c, j) => td(c, esc(r[j] ?? ''), isNum(r[j]) ? 'num' : '')).join('');
+
+// One table: rows matched by their first column. Changed cells show the old value struck through,
+// new rows are green, rows that are gone are red at the end. Marks: before.marks by before row, after.marks by after row.
+function cellDiff(a, b, mb, ma) {
+  const at = new Map(a.rows.map((r, i) => [r[0], i])), acol = new Map(a.cols.map((c, j) => [c, j])), seen = new Set();
+  let body = '', changed = 0, added = 0, gone = 0;
+  b.rows.forEach((r, i) => {
+    const j = at.get(r[0]), g = '<td class="g">' + badges(ma, i + 1) + (j != null ? badges(mb, j + 1) : '') + '</td>';
+    if (j == null || seen.has(j)) { added++; body += '<tr class="new">' + g + cells(b.cols, r) + '</tr>'; return; }
+    seen.add(j);
+    body += '<tr>' + g + b.cols.map((c, k) => {
+      const nv = r[k] ?? '', ov = acol.has(c) ? a.rows[j][acol.get(c)] ?? '' : nv, num = isNum(nv) ? 'num' : '';
+      if (ov === nv) return td(c, esc(nv), num);
+      changed++; return td(c, '<s>' + esc(ov) + '</s>' + esc(nv), 'ch ' + num);
+    }).join('') + '</tr>';
+  });
+  a.rows.forEach((r, j) => {
+    if (seen.has(j)) return;
+    gone++; body += '<tr class="gone"><td class="g">' + badges(mb, j + 1) + '</td>' + b.cols.map(c => td(c, esc(acol.has(c) ? r[acol.get(c)] ?? '' : ''))).join('') + '</tr>';
+  });
+  const newCols = b.cols.filter(c => !acol.has(c)), oldCols = a.cols.filter(c => !b.cols.includes(c));
+  return tableHTML(b.cols, body) + '<div class="meta">' + [b.rows.length + ' rows', changed + ' changed cells', added && added + ' new', gone && gone + ' removed',
+    newCols.length && 'new columns: ' + newCols.map(esc).join(', '), oldCols.length && 'dropped columns: ' + oldCols.map(esc).join(', ')].filter(Boolean).join(' · ') + '</div>';
+}
+
+function renderNav() {
+  const N = R.blocks.length, nav = document.getElementById('nav');
+  nav.innerHTML =
+    '<div class="pg"><button onclick="go(cur - 1)" aria-label="Previous">‹</button><b>' + (cur < N ? (cur + 1) + ' / ' + N : '✓') + '</b>' +
+    '<button onclick="go(cur + 1)" aria-label="Next">›</button></div><div class="dots">' + R.blocks.map((b, i) =>
+      '<button class="dot' + (i === cur ? ' cur' : '') + (picks[i + 1] ? ' done' : suggest(i) ? ' sug' : '') + '" onclick="go(' + i + ')" title="' +
+      (i + 1) + ' ' + esc(b.title) + (picks[i + 1] ? ' – ' + picks[i + 1] : '') + '" aria-label="Block ' + (i + 1) + '"></button>').join('') +
+    '</div><button class="rev' + (cur === N ? ' cur' : '') + '" onclick="go(' + N + ')">Review</button><span class="saved ' + saveMsg.cls + '" id="saved">' + saveMsg.text + '</span>';
+  fitNav();
+}
+// Measure the dots in one row beside the pager; if they overflow, give them their own row.
+function fitNav() {
+  const nav = document.getElementById('nav'), d = nav.querySelector('.dots'); if (!d) return;
+  nav.classList.remove('many'); nav.classList.toggle('many', d.scrollWidth > d.clientWidth);
+}
+
+function render() {
+  renderNav();
+  const m = document.getElementById('m');
+  history.replaceState(null, '', '#' + (cur + 1));
+  if (cur === R.blocks.length) {
+    const open = R.blocks.filter((b, i) => suggest(i)).length;
+    m.innerHTML = '<h1>' + esc(R.title) + ' <span class="muted" style="font-size:15px;font-weight:400">' + esc(R.commit) + '</span></h1><table class="rev">' + R.blocks.map((b, i) => {
+      const p = picks[i + 1], s = suggest(i), o = (p || s) && b.options ? b.options[(p || s).charCodeAt(0) - 65] : null;
+      return '<tr><td><b>' + (i + 1) + '</b></td><td><a href="#' + (i + 1) + '" onclick="go(' + i + ');return false">' + esc(b.title) + '</a>' +
+        (noteText[i + 1] ? '<div class="rnote">' + esc(noteText[i + 1]) + '</div>' : '') + '</td><td>' +
+        (o && p ? '<b>' + p + '</b> ' + esc(o.name) + (b.recommend === p ? ' <span class="star">★</span>' : '')
+          : o ? '<span class="muted">(' + s + ') ' + esc(o.name) + ' ★ – suggested, not saved</span>'
+          : b.options ? '<span class="muted">–</span>' : '<span class="muted">info</span>') + '</td></tr>';
+    }).join('') + '</table>' +
+      (open ? '<button class="confirm" onclick="confirmAll()">Confirm ' + open + ' suggested pick' + (open > 1 ? 's' : '') + '</button>' : '') +
+      '<p class="reply muted">Your picks and notes save as you go. When you have looked at everything, tell the agent you are done.</p>' + keys(false);
+    return;
+  }
+  const b = R.blocks[cur], dev = b.device || 'phone', wide = dev !== 'phone', fit = wide ? ' wide' : ' phone';
+  const gut = blockMarks(b).length ? ' gut' : '';
+  const note = '<div class="notebox"><label for="note">Note for the agent (optional)</label><textarea id="note" rows="2" oninput="setNote(this.value)">' +
+    esc(noteText[cur + 1] || '') + '</textarea></div>';
+  let body = '', n = 1;
+  if (b.kind === 'pick') {
+    body = note + '<div class="cards' + fit + gut + '">' + b.options.map((o, i) => {
+      const html = '<div class="card' + state(L(i)) + '"><button class="pickarea" aria-pressed="' + (picks[cur + 1] === L(i)) + '" onclick="pick(\'' + L(i) + '\')">' +
+        '<span class="hd"><span class="radio"></span><b>' + L(i) + ' · ' + esc(o.name) + '</b>' + (b.recommend === L(i) ? '<span class="rec">★ recommended</span>' : '') + '</span>' +
+        (o.desc ? '<small class="muted">' + esc(o.desc) + '</small>' : '') + visual(o, dev, '', n) + '</button>' + notes(o, n) + '</div>';
+      n += (o.marks || []).length; return html;
+    }).join('') + '</div>';
+  } else {
+    const choices = b.options && b.options.length ? '<div class="choices" role="group">' + b.options.map((o, i) =>
+      '<button class="choice' + state(L(i)) + '" aria-pressed="' + (picks[cur + 1] === L(i)) + '" onclick="pick(\'' + L(i) + '\')"><span class="radio"></span><span><b>' + L(i) + ' · ' + esc(o.name) + '</b>' +
+      (b.recommend === L(i) ? ' <span class="star">★</span>' : '') + (o.desc ? '<small>' + esc(o.desc) + '</small>' : '') + '</span></button>').join('') + '</div>' : '';
+    if (b.kind === 'compare' && b.before.file) {
+      // Two text files: one diff view, the arrows of both sides listed below it.
+      const id = 'v' + Math.random().toString(36).slice(2), nb = (b.before.marks || []).length;
+      VIS[id] = { before: b.before, after: b.after };
+      body = choices + note + '<div class="txt" id="' + id + '"><div class="meta">Loading diff…</div></div>' + notes(b.before, 1) + notes(b.after, 1 + nb);
+    } else if (b.kind === 'compare') {
+      const nb = (b.before.marks || []).length;
+      const sides = [['before', b.before, 1], ['after', b.after, 1 + nb]];
+      const shown = view === 1 ? [sides[1]] : view === 2 ? [sides[0]] : sides;
+      body = choices + note + '<div class="cmp' + (view ? ' single' : '') + fit + gut + '">' +
+        shown.map(([side, v, f]) => '<div>' + visual(v, dev, v.label || side, f) + notes(v, f) + '</div>').join('') + '</div>';
+    } else {
+      const vis = b.visual ? '<div class="solo' + (b.visual.file ? ' wide' : fit) + gut + '">' + visual(b.visual, dev, '', 1) + notes(b.visual, 1) + '</div>' : '';
+      body = b.kind === 'info' ? '<div class="info">' + (b.body || '') + '</div>' + vis + choices + note : choices + note + vis;
+    }
+  }
+  const rec = b.recommend && b.options ? b.options[b.recommend.charCodeAt(0) - 65] : null;
+  m.innerHTML = '<h1>' + esc(b.title) + '</h1>' + (b.question ? '<div class="q muted">' + esc(b.question) + '</div>' : '<div class="q"></div>') +
+    (rec ? '<div class="call"><span class="star">★ Recommended: ' + esc(b.recommend) + ' ' + esc(rec.name) + '.</span> ' + esc(b.why || '') + '</div>' : '') +
+    (suggest(cur) ? '<p class="muted" style="margin:-8px 0 14px">' + suggest(cur) + ' is suggested. Confirm all suggestions on the Review page, or pick here.</p>' : '') +
+    body + keys(b.kind === 'compare' && !b.before.file);
+  layout();
+}
+
+function keys(cmp) {
+  return '<div class="keys"><span><kbd>←</kbd><kbd>→</kbd> blocks</span><span><kbd>1</kbd>–<kbd>9</kbd> jump</span><span><kbd>A</kbd>–<kbd>E</kbd> pick</span>' +
+    '<span><kbd>↑</kbd><kbd>↓</kbd> step arrows</span><span><kbd>H</kbd> arrows on/off · hover an image to hide its arrows</span>' + (cmp ? '<span><kbd>F</kbd> ' + ['side by side', 'after', 'before'][view] + '</span>' : '') + '</div>';
+}
+
+// Saves run one after another, each sends the picks as they are then – so the last pick always wins.
+// Only the latest save sets the status, so «saved ✓» never shows while a newer pick is still queued.
+// «saved ✓» fades out after 1.5 s; an error stays until the next good save. renderNav redraws the pill from saveMsg.
+let saving = Promise.resolve(), saveSeq = 0, saveMsg = { text: '', cls: '' }, saveTimer = 0;
+function showStatus(text, cls) {
+  saveMsg = { text, cls }; clearTimeout(saveTimer);
+  const s = document.getElementById('saved'); if (s) { s.textContent = text; s.className = 'saved ' + cls; }
+}
+function save(kind = 'picks') {
+  const n = ++saveSeq, done = ok => {
+    if (n !== saveSeq) return;
+    if (!ok) return showStatus(ok === false ? 'not saved!' : 'offline!', 'show err');
+    showStatus('saved ✓', 'show'); saveTimer = setTimeout(() => showStatus('saved ✓', ''), 1500);
+  };
+  if (!saveMsg.cls.includes('err')) showStatus('saving…', 'show'); // a retry keeps the error up until it succeeds
+  saving = saving.then(() => fetch(kind, { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+    body: JSON.stringify(kind === 'picks' ? picks : noteText) }))
+    .then(r => done(r.ok), () => done(null));
+}
+// Notes save 600 ms after the last key, and at once on a block switch or when the page goes away.
+let noteTimer = 0;
+function setNote(v) { if (v.trim()) noteText[cur + 1] = v; else delete noteText[cur + 1]; clearTimeout(noteTimer); noteTimer = setTimeout(flushNote, 600); }
+function flushNote() { if (noteTimer) { clearTimeout(noteTimer); noteTimer = 0; save('notes'); } }
+addEventListener('pagehide', flushNote);
+function pick(letter) {
+  const k = cur + 1; if (picks[k] === letter) delete picks[k]; else picks[k] = letter;
+  const y = scrollY; render(); scrollTo(0, y); save();
+}
+// push = false when Back/Forward already moved the history (hashchange); otherwise every block switch is one history entry.
+function go(i, push = true) {
+  flushNote();
+  cur = Math.max(0, Math.min(i, R.blocks.length)); focus = 0; view = 0;
+  if (push && location.hash !== '#' + (cur + 1)) history.pushState(null, '', '#' + (cur + 1));
+  render(); scrollTo(0, 0);
+}
+function setFocus(n) {
+  const max = blockMarks(R.blocks[cur] || {}).length; if (!max) return;
+  focus = (n + max + 1) % (max + 1); const y = scrollY; render(); scrollTo(0, y);
+}
+
+addEventListener('keydown', e => {
+  if (!R || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('textarea, input, select')) return;
+  const b = R.blocks[cur], k = e.key;
+  if ((k === 'Enter' || k === ' ') && e.target.closest('button, a, input, textarea, select')) return;
+  if (k === 'ArrowRight' || k === 'Enter') go(cur + 1);
+  else if (k === 'ArrowLeft') go(cur - 1);
+  else if (k === 'ArrowDown') setFocus(focus + 1);
+  else if (k === 'ArrowUp') setFocus(focus - 1);
+  else if (/^[1-9]$/.test(k)) go(+k - 1);
+  else if (k === '0' || k === 'r') go(R.blocks.length);
+  else if (k === 'h' || k === ' ') document.body.classList.toggle('nomarks');
+  else if (k === 'f' && b && b.kind === 'compare') { view = (view + 1) % 3; render(); }
+  else if (/^[a-e]$/i.test(k) && b && b.options && b.options[k.toUpperCase().charCodeAt(0) - 65]) pick(k.toUpperCase());
+  else return;
+  e.preventDefault();
+});
+// Swipe left/right between blocks (nothing on the page scrolls sideways, so a sideways swipe is free).
+let tx0 = null;
+addEventListener('touchstart', e => { tx0 = [e.touches[0].clientX, e.touches[0].clientY]; }, { passive: true });
+addEventListener('touchend', e => {
+  if (!tx0) return; const dx = e.changedTouches[0].clientX - tx0[0], dy = e.changedTouches[0].clientY - tx0[1];
+  if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) go(cur + (dx < 0 ? 1 : -1));
+}, { passive: true });
+addEventListener('resize', () => { if (R) { layout(); fitNav(); } }); // arrow badges are sized in CSS pixels, so redraw them too
+// A typed or linked #<n>, and browser back/forward, switch the block (render() itself uses replaceState, which fires no hashchange).
+addEventListener('hashchange', () => { const i = +location.hash.slice(1) - 1; if (R && i >= 0 && i !== cur) go(i, false); });
+// Touch has no hover: holding a finger on an image hides its arrows until release.
+addEventListener('pointerdown', e => { const v = e.pointerType === 'touch' && e.target.closest('.vis'); if (v) v.classList.add('peek'); });
+['pointerup', 'pointercancel'].forEach(t => addEventListener(t, () => document.querySelectorAll('.vis.peek').forEach(v => v.classList.remove('peek'))));
+</script>
+</body></html>

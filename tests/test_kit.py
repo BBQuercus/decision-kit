@@ -1,0 +1,119 @@
+"""Tests for the spec check, the text diff and the autosave endpoints."""
+
+import json
+import shutil
+import threading
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+from decision_kit import cli
+
+DEMO = Path(cli.__file__).parent / "demo"
+
+
+@pytest.fixture
+def rounds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A rounds folder with a copy of the demo round at demo/tour."""
+    monkeypatch.setattr(cli, "ROUNDS", tmp_path)
+    shutil.copytree(DEMO, tmp_path / "demo" / "tour")
+    return tmp_path
+
+
+def edit_spec(rdir: Path, change) -> None:
+    spec = json.loads((rdir / "round.json").read_text())
+    change(spec)
+    (rdir / "round.json").write_text(json.dumps(spec))
+
+
+def test_demo_round_is_valid(rounds: Path) -> None:
+    assert cli.check_round(rounds / "demo" / "tour") == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        (lambda s: s["blocks"][0]["after"]["marks"].append({"x": 5, "y": 5, "text": "t"}), "needs 'line'"),
+        (lambda s: s["blocks"][0].update(before={"img": "loss.svg"}), "both be text files"),
+        (lambda s: s["blocks"][0].update(before={"file": "../../x.py"}), "not found in the round folder"),
+        (lambda s: s["blocks"][2]["visual"].update(file="slow_query.sql"), "one of img/src/file"),
+    ],
+)
+def test_check_catches_bad_text_visuals(rounds: Path, change, error: str) -> None:
+    rdir = rounds / "demo" / "tour"
+    edit_spec(rdir, change)
+    errors, _ = cli.check_round(rdir)
+    assert any(error in e for e in errors), errors
+
+
+def test_text_diff_lines_turns_replace_into_delete_then_insert() -> None:
+    ops = cli.text_diff("a\nb\nc\n", "a\nB\nc\nd\n", "lines")
+    assert [(o["op"], o["a0"], o["b0"], o["items"]) for o in ops] == [
+        ("equal", 0, 0, ["a"]),
+        ("delete", 1, 1, ["b"]),
+        ("insert", 2, 1, ["B"]),
+        ("equal", 2, 2, ["c"]),
+        ("insert", 3, 3, ["d"]),
+    ]
+
+
+def test_text_diff_words_keeps_whitespace_so_the_text_rebuilds() -> None:
+    a, b = "Run `pip install`, then\nstart.", "Run `uv add`, then\nstart now."
+    ops = cli.text_diff(a, b, "words")
+    assert "".join("".join(o["items"]) for o in ops if o["op"] != "insert") == a
+    assert "".join("".join(o["items"]) for o in ops if o["op"] != "delete") == b
+
+
+def test_text_diff_words_merges_short_unchanged_runs_into_one_change() -> None:
+    ops = cli.text_diff("run pip install -e . now", "run uv add weather-client now", "words")
+    assert [(o["op"], "".join(o["items"])) for o in ops] == [
+        ("equal", "run "),
+        ("delete", "pip install -e ."),
+        ("insert", "uv add weather-client"),
+        ("equal", " now"),
+    ]
+
+
+def test_text_diff_words_keeps_markdown_markers_out_of_merged_changes() -> None:
+    ops = cli.text_diff("Clone and run `pip install`.", "Run `uv add`.", "words")
+    for o in ops:
+        if o["op"] != "equal":
+            assert "".join(o["items"]).count("`") % 2 == 0, ops
+
+
+@pytest.fixture
+def server(rounds: Path) -> Iterator[str]:
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), cli.Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{httpd.server_address[1]}/r/demo/tour/"
+    httpd.shutdown()
+
+
+def post(url: str, body: object) -> int:
+    req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    try:
+        return urllib.request.urlopen(req).status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def test_notes_autosave_and_picks_print_them(rounds: Path, server: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert post(server + "picks", {"1": "B"}) == 200
+    assert post(server + "notes", {"1": "Cap the back-off at 4 s.", "2": "  "}) == 200
+    assert post(server + "notes", {"1": 3}) == 400
+    assert json.loads((rounds / "demo" / "tour" / "notes.json").read_text()) == {"1": "Cap the back-off at 4 s."}
+    cli.cmd_picks(type("A", (), {"dir": rounds / "demo" / "tour"}))
+    out = capsys.readouterr().out
+    assert "1 Backend: retries in fetch(): B – Needs changes\n  note: Cap the back-off at 4 s.\n" in out
+
+
+def test_diff_endpoint_serves_only_files_in_the_round(server: str) -> None:
+    ops = json.loads(urllib.request.urlopen(server + "diff?by=lines&a=client_before.py&b=client_after.py").read())
+    assert {o["op"] for o in ops} == {"equal", "delete", "insert"}
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(server + "diff?by=lines&a=../../../etc/passwd&b=client_after.py")
+    assert e.value.code == 404

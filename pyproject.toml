@@ -1,0 +1,41 @@
+[project]
+name = "decision-kit"
+version = "0.1.0"
+description = "Show a human a round of things to look at or decide – mocks, screenshots, diffs, tables, plots – and read back their picks. For any coding agent."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = []
+classifiers = [
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development",
+]
+
+[project.urls]
+Homepage = "https://github.com/BBQuercus/decision-kit"
+
+[project.scripts]
+decide = "decision_kit.cli:main"
+
+[dependency-groups]
+dev = ["pytest==8.4.2", "ruff==0.14.5", "vulture==2.16"]
+
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["src/decision_kit/demo", "vulture_whitelist.py"]  # demo round data; vulture names
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+# Dead code in the package, confidence >= 60 (catches unused functions and classes).
+[tool.vulture]
+paths = ["src", "vulture_whitelist.py"]
+min_confidence = 60
+exclude = ["src/decision_kit/demo"]
