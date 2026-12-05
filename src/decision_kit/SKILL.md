@@ -29,11 +29,13 @@ Use a round when the human must see something to decide: a UI change, a refactor
 ## Rules
 
 - One block is one decision or one thing to see. Put the most important block first.
+- Every block is a page the human must open, so every block needs something to see or decide. No section headers or dividers («Proposals:», «Part 2»): put that context into the next block's `question`. `decide check` warns about an `info` block with no visual, no options and almost no text.
 - Every `pick` and `question` block has `recommend` (an option letter) and `why` (one sentence).
 - At most 5 options per block (keys A–E). Give options plain names («Dropdown», not «A – Dropdown»): the page adds the letter.
 - Refer to blocks and options by position in chat: «2» is block 2, «2B» is its option B.
 - `compare` shows before/after. Two images or mocks show side by side. Two text files show as one diff: unified for code, redline for Markdown, cell diff for tables (rows matched by their first column).
 - In a `compare` block, and in every block of a round whose title or folder contains «sign-off», the page shows `recommend` as a dashed suggestion. In a sign-off round, one «Confirm and send» button saves all suggestions and sends. Set `recommend` there only when you would ship it.
+- `question`, `why` and option `desc` are plain text with a few inline tags allowed: `<b>`, `<i>`, `<em>`, `<strong>`, `<code>`, `<br>`. Other tags show as text.
 - `info` bodies are trusted HTML. Keep them short; the page scrolls only vertically, so never put a sideways scroller in them.
 - A mock can save data for you: a `POST` of JSON to `data/<name>.json` (relative to the page) lands in the round folder. Only the round's own pages may write.
 

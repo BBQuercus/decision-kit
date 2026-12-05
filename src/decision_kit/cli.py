@@ -26,6 +26,7 @@ import argparse
 import datetime as dt
 import difflib
 import hashlib
+import html
 import json
 import os
 import re
@@ -248,6 +249,14 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
                 errors.append(f"{where}: before and after must both be text files ('file'), or both visuals")
         if kind in ("info", "question") and "visual" in b:
             visual(f"{where} visual", b["visual"], need=True)
+        # A section header («Proposals:», «Part 2») is a page with nothing to see or decide.
+        if (
+            kind == "info"
+            and not opts
+            and "visual" not in b
+            and len(html.unescape(re.sub(r"<[^>]*>", "", str(b.get("body") or ""))).strip()) < 120  # shown text
+        ):
+            warns.append(f"{where}: info block with almost no content – drop it; say it in the next question")
     return errors, warns
 
 
