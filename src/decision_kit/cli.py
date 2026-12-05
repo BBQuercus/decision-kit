@@ -121,8 +121,10 @@ def inside(base: Path, rel: str) -> Path | None:
 
 
 def round_rev(rdir: Path) -> str:
-    """A short hash of round.json. The page sends it with every write, so a tab of an older version cannot answer."""
-    return hashlib.sha1((rdir / "round.json").read_bytes()).hexdigest()[:12]
+    """The version of a round: a hash of round.json and of .rev, a token that every passing `decide check` renews
+    (so a new screenshot counts too). The page sends it with every write, so a tab of an older version cannot answer."""
+    rev = inside(rdir, ".rev")
+    return hashlib.sha1(rdir.joinpath("round.json").read_bytes() + (rev.read_bytes() if rev else b"")).hexdigest()[:12]
 
 
 def url_for(rdir: Path) -> str:
@@ -312,46 +314,50 @@ def cmd_check(a: argparse.Namespace) -> int:
         print(f"error: {e}")
     if errors:
         return 1
-    (rdir / "done.json").unlink(missing_ok=True)  # this version of the round waits for a new Send
+    (rdir / "done.json").unlink(missing_ok=True)  # this version of the round waits for a new Send …
+    write_atomic(rdir / ".rev", os.urandom(8).hex())  # … and open tabs of the old version can no longer answer
     print(f"ok – {url_for(rdir)}")
     return 0
 
 
 def cmd_picks(a: argparse.Namespace) -> int:
     rdir = Path(a.dir).resolve()
-    print_answer(rdir, read_json(rdir / "picks.json"), read_json(rdir / "notes.json"))
+    print(answer_text(rdir, read_json(rdir / "picks.json"), read_json(rdir / "notes.json")), end="")
     return 0
 
 
-def print_answer(rdir: Path, picks: dict[str, str], notes: dict[str, str]) -> None:
+def answer_text(rdir: Path, picks: dict[str, str], notes: dict[str, str]) -> str:
     """One line per block (pick, or – when open), and its note indented below."""
     spec: Round = json.loads((rdir / "round.json").read_text())
+    out = ""
     for n, b in enumerate(spec["blocks"], 1):
         letter, opts = picks.get(str(n)), b.get("options", [])
         if letter and 0 <= ord(letter) - 65 < len(opts):
             star = " (★ recommended)" if b.get("recommend", "").upper() == letter else ""
-            print(f"{n} {b['title']}: {letter} – {opts[ord(letter) - 65]['name']}{star}")
+            out += f"{n} {b['title']}: {letter} – {opts[ord(letter) - 65]['name']}{star}\n"
         elif opts or notes.get(str(n)):
-            print(f"{n} {b['title']}: –")
+            out += f"{n} {b['title']}: –\n"
         if notes.get(str(n)):
-            print("  note: " + notes[str(n)].strip().replace("\n", "\n        "))
+            out += "  note: " + notes[str(n)].strip().replace("\n", "\n        ") + "\n"
+    return out
 
 
 def cmd_wait(a: argparse.Namespace) -> int:
-    """Block until the human taps Send on the page (done.json appears), then print the picks and notes as sent."""
+    """Block until the human taps Send on the page, then print the answer as it was sent (done.json's `answer`)."""
     rdir = Path(a.dir).resolve()
     if not (rdir / "round.json").is_file():
         print(f"not a round folder: {rdir}", file=sys.stderr)
         return 2
     end = time.monotonic() + a.timeout if a.timeout else None
-    while not (rdir / "done.json").exists():
+    while "answer" not in (
+        sent := read_json(inside(rdir, "done.json"))
+    ):  # a marker without a snapshot needs a new Send
         left = end - time.monotonic() if end else 1
         if left <= 0:
             print(f"no Send after {a.timeout:g} s – run decide wait again", file=sys.stderr)
             return 3
         time.sleep(min(1, left))
-    sent = read_json(rdir / "done.json")
-    print_answer(rdir, sent.get("picks", {}), sent.get("notes", {}))
+    print(sent["answer"], end="")
     return 0
 
 
@@ -553,7 +559,7 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) < 5 or parts[1] != "r" or not (NAME.match(parts[2]) and NAME.match(parts[3])):
             return None
         rdir = (ROUNDS / parts[2] / parts[3]).resolve()
-        if not rdir.is_relative_to(ROUNDS.resolve()) or not (rdir / "round.json").is_file():
+        if not rdir.is_relative_to(ROUNDS.resolve()) or not inside(rdir, "round.json"):
             return None
         return rdir, unquote("/".join(parts[4:]))
 
@@ -584,7 +590,7 @@ class Handler(BaseHTTPRequestHandler):
         rdir, rest = found
         if rest in ("", "index.html"):
             return self.send(200, (WEB / "app.html").read_bytes(), "text/html; charset=utf-8")
-        if rest == "round.json":
+        if rest == "round.json":  # round_dir() made sure it resolves inside the round
             body = (rdir / "round.json").read_bytes()
             return self.send(200, body, "application/json", {"X-Round-Rev": round_rev(rdir)})
         if rest in ("picks", "notes", "done"):
@@ -649,22 +655,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, b"not found", "text/plain")
             if not self.headers.get("Content-Type", "").startswith("application/json"):
                 raise ValueError("send Content-Type: application/json")
-            if self.headers.get("X-Round-Rev") not in (None, "", round_rev(rdir)):
-                return self.send(HTTPStatus.CONFLICT, b"the round changed - reload the page", "text/plain")
             patch = self.read_body(256_000)
-            if (
-                rest == "done"
-            ):  # the Send button: `decide wait` returns with this snapshot, later autosaves do not count
-                with SAVE_LOCK:
-                    sent = {
-                        "at": dt.datetime.now().isoformat(timespec="seconds"),
-                        "picks": read_json(inside(rdir, "picks.json")),
-                        "notes": read_json(inside(rdir, "notes.json")),
-                    }
-                    write_atomic(rdir / "done.json", json.dumps(sent, indent=1, ensure_ascii=False) + "\n")
-                return self.send(200, b"sent", "text/plain")
-            ok = PATCH_VALUE[rest]
-            if not (
+            ok = PATCH_VALUE.get(rest)
+            if ok and not (
                 isinstance(patch, dict)
                 and all(
                     re.fullmatch(r"\d{1,3}", k) and (v is None or isinstance(v, str) and ok.fullmatch(v))
@@ -674,8 +667,18 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError(f'{rest} must be {{"<block number>": <value or null>}}')
         except ValueError as e:
             return self.send(HTTPStatus.BAD_REQUEST, str(e).encode(), "text/plain")
-        # A patch touches only its blocks, so two open tabs overwrite each other only on the same block.
         with SAVE_LOCK:
+            if self.headers.get("X-Round-Rev") not in (None, "", round_rev(rdir)):
+                return self.send(HTTPStatus.CONFLICT, b"the round changed - reload the page", "text/plain")
+            if rest == "done":  # the Send button: `decide wait` prints this snapshot; later autosaves do not count
+                picks, notes = read_json(inside(rdir, "picks.json")), read_json(inside(rdir, "notes.json"))
+                sent = {
+                    "at": dt.datetime.now().isoformat(timespec="seconds"),
+                    "answer": answer_text(rdir, picks, notes),
+                }
+                write_atomic(rdir / "done.json", json.dumps(sent, indent=1, ensure_ascii=False) + "\n")
+                return self.send(200, b"sent", "text/plain")
+            # A patch touches only its blocks, so two open tabs overwrite each other only on the same block.
             merged = {**read_json(inside(rdir, f"{rest}.json")), **patch}
             merged = {k: v for k, v in sorted(merged.items(), key=lambda kv: int(kv[0])) if v and v.strip()}
             write_atomic(rdir / f"{rest}.json", json.dumps(merged, indent=1, ensure_ascii=False) + "\n")

@@ -137,8 +137,10 @@ def test_send_ends_decide_wait_with_what_was_sent(rounds: Path, server: str, cap
     assert cli.cmd_wait(args) == 0
     assert "1 Backend: retries in fetch(): A – Ship it" in capsys.readouterr().out
     assert post(server + "done", {}, **{"X-Round-Rev": "0ld"}) == 409  # a tab of an older version of the round
-    assert cli.cmd_check(args) == 0  # a new version of the round waits for a new Send
+    rev = urllib.request.urlopen(server + "round.json").headers["X-Round-Rev"]
+    assert cli.cmd_check(args) == 0  # a new version of the round waits for a new Send …
     assert not (rdir / "done.json").exists()
+    assert post(server + "done", {}, **{"X-Round-Rev": rev}) == 409  # … even if only a screenshot changed
 
 
 def test_a_round_that_links_outside_the_rounds_folder_is_not_served(

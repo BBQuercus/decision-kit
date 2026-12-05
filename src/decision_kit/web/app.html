@@ -592,7 +592,7 @@ function save(kind, patch) {
       queued[k] = {};
       const json = JSON.stringify(body); // keepalive (survives closing the tab) has a 64 KiB budget, so only small patches use it
       try {
-        const r = await fetch(k, { method: 'POST', headers: hdrs(), keepalive: json.length < 60000, body: json });
+        const r = await fetch(k, { method: 'POST', headers: hdrs(), keepalive: new Blob([json]).size < 60000, body: json });
         failed[k] = !r.ok; if (r.status === 409) stale = true;
       } catch { failed[k] = true; }
       if (failed[k]) queued[k] = { ...body, ...queued[k] };
