@@ -183,7 +183,12 @@ const DEVICE = { phone: [390, 844], tablet: [1180, 820], desktop: [1440, 900] };
 const L = i => String.fromCharCode(65 + i);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 // question, why and desc: plain text that may hold a few inline tags (<b> <i> <em> <strong> <code> <br>); everything else stays escaped.
-const rich = s => esc(s).replace(/&lt;(\/?)(b|i|em|strong|code|br)\s*\/?&gt;/g, '<$1$2>');
+// The round trip through a <template> closes an unclosed tag inside the field, so a stray <b> never bolds the rest of the page.
+function rich(s) {
+  const t = document.createElement('template');
+  t.innerHTML = esc(s).replace(/&lt;(\/?)(b|i|em|strong|code|br)\s*\/?&gt;/g, '<$1$2>');
+  return t.innerHTML;
+}
 const TAGS = ['changed', 'look', 'critique'], tagOf = m => TAGS.includes(m.tag) ? m.tag : 'changed';
 // A file name from round.json as a URL path: each segment encoded, so spaces, # and ? load the right file.
 const enc = f => String(f).split('/').map(encodeURIComponent).join('/');
