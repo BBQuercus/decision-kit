@@ -48,7 +48,7 @@ nav .saved.show { opacity: 1; }
 nav .saved.err { color: #fff; background: var(--changed); border-color: var(--changed); } /* white on red: 4.7:1 in both themes */
 
 main { max-width: 1200px; margin: 0 auto; padding: 20px 16px calc(40px + env(safe-area-inset-bottom)); }
-h1 { font-size: 22px; margin: 0; }
+h1 { font-size: 22px; margin: 0; overflow-wrap: anywhere; }
 .q { font-size: 16px; margin: 4px 0 14px; }
 .call { border-left: 3px solid var(--star); background: var(--card); border-radius: 0 10px 10px 0; padding: 10px 14px; margin: 0 0 18px; max-width: 900px; }
 
@@ -62,7 +62,7 @@ h1 { font-size: 22px; margin: 0; }
 .card.sug { border: 2px dashed var(--star); padding: 12px; }
 .pickarea { border: 0; background: none; padding: 0; text-align: left; display: grid; gap: 10px; }
 .hd { display: flex; align-items: center; gap: 10px; }
-.hd b { font-size: 16px; }
+.hd b { font-size: 16px; min-width: 0; overflow-wrap: anywhere; }
 .rec { margin-left: auto; font-size: 12px; color: var(--star); border: 1px solid currentColor; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
 .radio { flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line); }
 .on .radio { border: 6px solid var(--ok); }
@@ -71,6 +71,7 @@ h1 { font-size: 22px; margin: 0; }
 /* Question, compare and info blocks: the options as a row of choices under the question. */
 .choices { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
 .choice { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 9px 14px 9px 10px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); max-width: 100%; }
+.choice > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .choice.on { border-color: var(--ok); background: var(--pick-bg); }
 .choice.sug { border-style: dashed; border-color: var(--star); }
 .choice .radio { margin-top: 1px; }
@@ -83,7 +84,8 @@ h1 { font-size: 22px; margin: 0; }
 .vis .clip { position: relative; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: var(--card); }
 .vis img { display: block; width: 100%; height: auto; }
 .vis .frame { position: relative; overflow: hidden; }
-.vis iframe { border: 0; transform-origin: 0 0; position: absolute; left: 0; top: 0; pointer-events: none; background: #fff; }
+.vis iframe { border: 0; transform-origin: 0 0; position: absolute; left: 0; top: 0; background: #fff; }
+.card .vis iframe { pointer-events: none; } /* in a pick card a tap picks; elsewhere mocks and charts stay interactive */
 .vis svg.marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; transition: opacity .15s; }
 body.nomarks svg.marks { opacity: 0; }
 /* Arrows get out of the way: hidden while the mouse is over the image, or while a finger holds it. */
@@ -116,16 +118,18 @@ body.nomarks svg.marks { opacity: 0; }
 @media (hover: none) { .keys { display: none; } }
 
 table.rev { border-collapse: collapse; width: 100%; max-width: 760px; margin-top: 12px; }
-table.rev td { padding: 10px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.rev td { padding: 10px 6px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
 .reply { margin-top: 18px; max-width: 760px; }
 .confirm { margin-top: 18px; padding: 12px 18px; border: 0; border-radius: 12px; background: var(--ok); color: #fff; font-weight: 700; font-size: 16px; }
+.confirm.alt { background: none; color: var(--ink); border: 1.5px solid var(--line); margin-right: 8px; }
+.call { overflow-wrap: anywhere; }
 
 /* Note for the agent: always open on every block, autosaved. */
 .notebox { margin: 0 0 18px; max-width: 760px; }
 .notebox label { display: block; font-size: 13px; color: var(--muted); margin: 0 0 4px; }
 .notebox textarea { width: 100%; min-height: 64px; font: 16px/1.4 system-ui, -apple-system, sans-serif; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); resize: vertical; }
 .notebox textarea:focus { outline: none; border-color: var(--ink); }
-.rnote { color: var(--muted); font-size: 14px; white-space: pre-wrap; margin-top: 4px; }
+.rnote { color: var(--muted); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
 
 /* Text files: code, diffs, Markdown and tables. Long lines wrap – nothing scrolls sideways. */
 .txt { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
@@ -147,6 +151,7 @@ table.code tr.fold td { color: var(--muted); background: var(--hl); font: 12px s
 .md code { font: 13px ui-monospace, monospace; background: var(--hl); padding: 1px 4px; border-radius: 4px; }
 .md pre { background: var(--hl); padding: 10px 12px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .md pre code { background: none; padding: 0; }
+.md small { color: var(--muted); }
 .md blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid var(--line); color: var(--muted); }
 ins { background: var(--add); color: var(--add-ink); text-decoration: none; border-radius: 3px; }
 del { background: var(--del); color: var(--del-ink); border-radius: 3px; }
@@ -175,10 +180,13 @@ if (!location.pathname.endsWith('/')) location.replace(location.pathname + '/' +
 const DEVICE = { phone: [390, 844], tablet: [1180, 820], desktop: [1440, 900] };
 const L = i => String.fromCharCode(65 + i);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-let R, picks = {}, noteText = {}, cur = 0, focus = 0, view = 0; // view: 0 side by side, 1 after, 2 before (compare blocks)
+const TAGS = ['changed', 'look', 'critique'], tagOf = m => TAGS.includes(m.tag) ? m.tag : 'changed';
+// A file name from round.json as a URL path: each segment encoded, so spaces, # and ? load the right file.
+const enc = f => String(f).split('/').map(encodeURIComponent).join('/');
+let R, picks = {}, noteText = {}, sentAt = null, cur = 0, focus = 0, view = 0; // view: 0 side by side, 1 after, 2 before (compare blocks)
 
-Promise.all(['round.json', 'picks', 'notes'].map(u => fetch(u).then(r => r.json()))).then(([spec, p, nt]) => {
-  R = spec; picks = p; noteText = nt; document.title = R.title;
+Promise.all(['round.json', 'picks', 'notes', 'done'].map(u => fetch(u).then(r => r.json()))).then(([spec, p, nt, dn]) => {
+  R = spec; picks = p; noteText = nt; sentAt = dn.at || null; document.title = R.title;
   cur = Math.min(+(location.hash.slice(1) || 1) - 1, R.blocks.length); if (!(cur >= 0)) cur = 0;
   render();
 });
@@ -189,7 +197,10 @@ Promise.all(['round.json', 'picks', 'notes'].map(u => fetch(u).then(r => r.json(
 // Mocks and open questions get no suggestion: there reviewers often pick against the recommendation.
 const isSignoff = () => /sign-?off/i.test(R.title + ' ' + location.pathname);
 const suggest = i => { const b = R.blocks[i]; return !picks[i + 1] && b.recommend && b.options && (b.kind === 'compare' || isSignoff()) ? b.recommend : null; };
-function confirmAll() { R.blocks.forEach((b, i) => { const s = suggest(i); if (s) picks[i + 1] = s; }); render(); save(); }
+function confirmAll() {
+  const patch = {}; R.blocks.forEach((b, i) => { const s = suggest(i); if (s) patch[i + 1] = picks[i + 1] = s; });
+  render(); return save('picks', patch);
+}
 // Pick state of option letter l in the current block: ' on' (picked), ' sug' (suggested) or ''.
 const state = l => picks[cur + 1] === l ? ' on' : suggest(cur) === l ? ' sug' : '';
 
@@ -207,8 +218,8 @@ function visual(v, device, side, firstMark) {
   VIS[id] = { v, first: firstMark };
   if (v.file) return '<figure class="fig">' + (side ? '<figcaption class="side">' + esc(side) + '</figcaption>' : '') +
     '<div class="txt" id="' + id + '"><div class="meta">Loading ' + esc(v.file) + '…</div></div></figure>';
-  const media = v.img ? '<img src="' + esc(v.img) + '" alt="" onload="sizeMarks(\'' + id + '\', this.naturalHeight / this.naturalWidth)">'
-    : '<div class="frame" data-src="' + esc(v.src) + '" data-device="' + device + '"></div>';
+  const media = v.img ? '<img src="' + esc(enc(v.img)) + '" alt="" onload="sizeMarks(\'' + id + '\', this.naturalHeight / this.naturalWidth)">'
+    : '<div class="frame" data-src="' + esc(enc(v.src)) + '" data-device="' + device + '"></div>';
   return '<figure class="fig">' + (side ? '<figcaption class="side">' + esc(side) + '</figcaption>' : '') +
     '<div class="vis" id="' + id + '"><div class="clip">' + media + (commit ? '<span class="stamp">' + esc(commit) + '</span>' : '') +
     '</div><svg class="marks"></svg></div></figure>';
@@ -218,7 +229,7 @@ function visual(v, device, side, firstMark) {
 function sizeFrames() {
   document.querySelectorAll('.frame').forEach(f => {
     const [w, h] = DEVICE[f.dataset.device] || DEVICE.phone, s = f.clientWidth / w;
-    if (!f.firstChild) f.innerHTML = '<iframe src="' + f.dataset.src + '" width="' + w + '" height="' + h + '"></iframe>';
+    if (!f.firstChild) { const fr = document.createElement('iframe'); fr.src = f.dataset.src; fr.width = w; fr.height = h; f.append(fr); }
     f.style.height = (h * s) + 'px'; f.firstChild.style.transform = 'scale(' + s + ')';
     sizeMarks(f.closest('.vis').id, h / w);
   });
@@ -250,7 +261,7 @@ function sizeMarks(id, ratio) {
   }
   let s = '<svg class="marks" viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">';
   ms.forEach(({ m, n, side, tx, ty, cy }) => {
-    const color = 'var(--' + (m.tag || 'changed') + ')', cx = side === 'l' ? -(r + 8 * px) : W + r + 8 * px;
+    const color = 'var(--' + tagOf(m) + ')', cx = side === 'l' ? -(r + 8 * px) : W + r + 8 * px;
     const a = Math.atan2(ty - cy, tx - cx);
     s += '<g class="mark' + (focus === n ? ' on' : '') + '" data-n="' + n + '">' +
       '<line x1="' + (cx + Math.cos(a) * r) + '" y1="' + (cy + Math.sin(a) * r) + '" x2="' + (tx - Math.cos(a) * ring) + '" y2="' + (ty - Math.sin(a) * ring) +
@@ -267,7 +278,7 @@ function sizeMarks(id, ratio) {
 function notes(v, first) {
   const ms = v.marks || []; if (!ms.length) return '';
   return '<ol class="notes">' + ms.map((m, i) => {
-    const n = first + i, tag = m.tag || 'changed';
+    const n = first + i, tag = tagOf(m);
     return '<li class="' + (focus === n ? 'on' : '') + '" onclick="setFocus(' + n + ')"><span class="n" style="background:var(--' + tag + ')">' + n +
       '</span><span><span class="tag" style="color:var(--' + tag + ')">' + tag + '</span> ' + esc(m.text) + '</span></li>';
   }).join('') + '</ol>';
@@ -278,7 +289,7 @@ const ext = f => (String(f).split('.').pop() || '').toLowerCase();
 const textKind = f => /^(md|markdown)$/.test(ext(f)) ? 'md' : /^(csv|tsv|json)$/.test(ext(f)) ? 'table' : 'code';
 const isNum = v => v != null && String(v).trim() !== '' && !isNaN(+v);
 // Marks on a text visual by line: { line: [[mark number, tag], …] }, numbered from `first`.
-function markMap(v, first) { const m = {}; (v.marks || []).forEach((k, i) => (m[k.line] ||= []).push([first + i, k.tag || 'changed'])); return m; }
+function markMap(v, first) { const m = {}; (v.marks || []).forEach((k, i) => (m[k.line] ||= []).push([first + i, tagOf(k)])); return m; }
 const badges = (mm, line) => (mm[line] || []).map(([n, tag]) => '<span class="b' + (focus === n ? ' on' : '') + '" style="background:var(--' + tag +
   ')" onclick="event.stopPropagation(); setFocus(' + n + ')">' + n + '</span>').join('');
 
@@ -293,9 +304,9 @@ function fillTexts() {
   document.querySelectorAll('.txt[id]').forEach(el => {
     const s = VIS[el.id]; if (!s) return;
     const kind = textKind((s.after || s.v).file);
-    const urls = !s.after ? [s.v.file] : kind === 'table' ? [s.before.file, s.after.file] : [diffUrl(s.before.file, s.after.file, kind === 'md' ? 'words' : 'lines')];
+    const urls = !s.after ? [enc(s.v.file)] : kind === 'table' ? [enc(s.before.file), enc(s.after.file)] : [diffUrl(s.before.file, s.after.file, kind === 'md' ? 'words' : 'lines')];
     const fail = e => { el.innerHTML = '<div class="meta">' + esc(e.message) + '</div>'; };
-    const draw = () => { try { el.innerHTML = s.after ? diffView(s.before, s.after, urls) : fileView(s.v, s.first, TXT[s.v.file]); } catch (e) { fail(e); } };
+    const draw = () => { try { el.innerHTML = s.after ? diffView(s.before, s.after, urls) : fileView(s.v, s.first, TXT[urls[0]]); } catch (e) { fail(e); } };
     const p = need(urls); if (p) p.then(draw, fail); else draw();
   });
 }
@@ -313,13 +324,16 @@ function diffView(before, after, urls) {
   const mb = markMap(before, 1), ma = markMap(after, 1 + (before.marks || []).length), kind = textKind(after.file);
   const head = extra => '<div class="fname">' + (before.file === after.file ? esc(after.file) : esc(before.file) + ' → ' + esc(after.file)) + (extra || '') + '</div>';
   if (kind === 'table') {
-    const a = parseTable(TXT[urls[0]], ext(before.file)), b = parseTable(TXT[urls[1]], ext(after.file));
+    let a = parseTable(TXT[urls[0]], ext(before.file)), b = parseTable(TXT[urls[1]], ext(after.file));
     if (!a || !b) throw new Error('not a table: ' + (a ? after.file : before.file));
+    if (!a.cols.length) a = { ...a, cols: b.cols }; // an empty side takes the other side's columns
+    if (!b.cols.length) b = { ...b, cols: a.cols };
     return head() + cellDiff(a, b, mb, ma);
   }
   const ops = JSON.parse(TXT[urls[0]]);
   if (kind === 'md') {
-    return head() + '<div class="md">' + md(redline(ops)).replace(/\u0001/g, '<ins>').replace(/\u0002/g, '</ins>').replace(/\u0003/g, '<del>').replace(/\u0004/g, '</del>') + '</div>';
+    const r = redline(ops, mb, ma);
+    return head() + '<div class="md">' + md(r.src, r.mm).replace(/\u0001/g, '<ins>').replace(/\u0002/g, '</ins>').replace(/\u0003/g, '<del>').replace(/\u0004/g, '</del>') + '</div>';
   }
   let rows = '', adds = 0, dels = 0;
   ops.forEach((op, k) => {
@@ -347,16 +361,33 @@ function row(cls, o, n, sign, text, mb, ma) {
 }
 
 // Markdown source with changed word runs wrapped in sentinels (\u0001 ins \u0002, \u0003 del \u0004), one wrap per
-// line, so a tag never spans two blocks. A line's list/heading/quote marker stays outside, so the block still parses.
-function redline(ops) {
-  let s = '';
+// line, so a tag never spans two blocks. A line's list/heading/quote marker stays outside, so the block still parses;
+// code fences follow the after side (an added fence stays bare, a deleted one becomes a blank line).
+// Returns { src, mm }: mm maps redline lines to badges, so a mark on before line N or after line N sits on the
+// redline line where that line's own text starts (not on text the other side inserted in front of it).
+function redline(ops, mb = {}, ma = {}) {
+  let s = '', out = 1, aL = 1, bL = 1, waitA = 1, waitB = 1;
+  const mm = {}, put = (marks, l) => { if (l && marks[l]) (mm[out] ||= []).push(...marks[l]); };
   const wrap = (txt, o, c) => txt.split('\n').map((seg, i) => {
     if (!seg.trim()) return seg;
-    const m = (i > 0 || s === '' || s.endsWith('\n')) && seg.match(/^(\s*(?:[-*+]|\d+\.|#{1,6}|>)\s+)([\s\S]*)$/);
+    const atStart = i > 0 || s === '' || s.endsWith('\n');
+    if (atStart && /^\s*(```|~~~)/.test(seg)) return o === '\u0001' ? seg : '';
+    const m = atStart && seg.match(/^(\s*(?:[-*+]|\d+\.|#{1,6}|>)\s+)([\s\S]*)$/);
     return m ? m[1] + (m[2] ? o + m[2] + c : '') : o + seg + c;
   }).join('\n');
-  ops.forEach(op => { const t = op.items.join(''); s += op.op === 'equal' ? t : op.op === 'insert' ? wrap(t, '\u0001', '\u0002') : wrap(t, '\u0003', '\u0004'); });
-  return s;
+  ops.forEach(op => {
+    const t = op.items.join('');
+    s += op.op === 'equal' ? t : op.op === 'insert' ? wrap(t, '\u0001', '\u0002') : wrap(t, '\u0003', '\u0004');
+    const segs = t.split('\n'), inA = op.op !== 'insert', inB = op.op !== 'delete';
+    segs.forEach((seg, k) => {
+      if (k > 0) { out++; if (inA) waitA = ++aL; if (inB) waitB = ++bL; }
+      if (seg || k < segs.length - 1) { // this side's line has started here
+        if (inA) { put(mb, waitA); waitA = 0; }
+        if (inB) { put(ma, waitB); waitB = 0; }
+      }
+    });
+  });
+  return { src: s, mm };
 }
 
 // A small Markdown renderer: headings, paragraphs, lists, quotes, fenced code, rules; inline code, bold, italic, links.
@@ -366,7 +397,12 @@ function md(src, mm = {}) {
   const bad = (a, b) => { let h = ''; for (let l = a; l <= b; l++) h += badges(mm, l); return h; };
   const inl = s => s.split(/(`[^`]+`)/).map((p, k) => k % 2 ? '<code>' + esc(p.slice(1, -1)) + '</code>' : esc(p)
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, u) => '<a href="' + (/^(https?:|#|\/|\.)/.test(u) ? u : '#') + '" target="_blank" rel="noopener">' + t + '</a>')).join('');
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, u) => {
+      // In a redline the target may hold change sentinels: link to the new target, and show old → new when it changed.
+      const nu = u.replace(/\u0003[^\u0004]*\u0004/g, '').replace(/[\u0001-\u0004]/g, ''), ou = u.replace(/\u0001[^\u0002]*\u0002/g, '').replace(/[\u0001-\u0004]/g, '');
+      return '<a href="' + (/^(https?:|#|\/|\.)/.test(nu) ? nu : '#') + '" target="_blank" rel="noopener">' + t + '</a>' +
+        (nu !== ou ? ' <small>(link <del>' + ou + '</del> → <ins>' + nu + '</ins>)</small>' : '');
+    })).join('');
   const LIST = /^\s*([-*+]|\d+\.)\s+/, START = /^(#{1,6}\s|\s*(```|~~~)|\s*([-*+]|\d+\.)\s|\s*>)/;
   while (i < lines.length) {
     const l = lines[i], start = i + 1; let m;
@@ -399,7 +435,8 @@ function parseTable(text, ex) {
   const str = c => c == null ? '' : typeof c === 'object' ? JSON.stringify(c) : String(c);
   if (ex === 'json') {
     let d; try { d = JSON.parse(text); } catch { return null; }
-    if (!Array.isArray(d) || !d.length) return null;
+    if (!Array.isArray(d)) return null;
+    if (!d.length) return { cols: [], rows: [] };
     if (d.every(Array.isArray)) return { cols: d[0].map(str), rows: d.slice(1).map(r => r.map(str)) };
     if (!d.every(r => r && typeof r === 'object')) return null;
     const cols = [...new Set(d.flatMap(Object.keys))];
@@ -416,20 +453,21 @@ function parseTable(text, ex) {
   }
   if (cell || rw.length) { rw.push(cell); rows.push(rw); }
   const good = rows.filter(r => r.length > 1 || r[0] !== '');
-  return good.length ? { cols: good[0], rows: good.slice(1) } : null;
+  return good.length ? { cols: good[0], rows: good.slice(1) } : { cols: [], rows: [] };
 }
 const tableHTML = (cols, body) => '<table class="tbl"><thead><tr><th class="g"></th>' + cols.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' + body + '</tbody></table>';
 const td = (col, html, cls) => '<td class="' + (cls || '') + '" data-l="' + esc(col) + '">' + html + '</td>';
 const cells = (cols, r) => cols.map((c, j) => td(c, esc(r[j] ?? ''), isNum(r[j]) ? 'num' : '')).join('');
 
-// One table: rows matched by their first column. Changed cells show the old value struck through,
+// One table: rows matched by their first column (the 2nd «x» after matches the 2nd «x» before). Changed cells show the old value struck through,
 // new rows are green, rows that are gone are red at the end. Marks: before.marks by before row, after.marks by after row.
 function cellDiff(a, b, mb, ma) {
-  const at = new Map(a.rows.map((r, i) => [r[0], i])), acol = new Map(a.cols.map((c, j) => [c, j])), seen = new Set();
+  const at = new Map(), acol = new Map(a.cols.map((c, j) => [c, j])), seen = new Set();
+  a.rows.forEach((r, i) => { if (!at.has(r[0])) at.set(r[0], []); at.get(r[0]).push(i); });
   let body = '', changed = 0, added = 0, gone = 0;
   b.rows.forEach((r, i) => {
-    const j = at.get(r[0]), g = '<td class="g">' + badges(ma, i + 1) + (j != null ? badges(mb, j + 1) : '') + '</td>';
-    if (j == null || seen.has(j)) { added++; body += '<tr class="new">' + g + cells(b.cols, r) + '</tr>'; return; }
+    const j = (at.get(r[0]) || []).shift(), g = '<td class="g">' + badges(ma, i + 1) + (j != null ? badges(mb, j + 1) : '') + '</td>';
+    if (j == null) { added++; body += '<tr class="new">' + g + cells(b.cols, r) + '</tr>'; return; }
     seen.add(j);
     body += '<tr>' + g + b.cols.map((c, k) => {
       const nv = r[k] ?? '', ov = acol.has(c) ? a.rows[j][acol.get(c)] ?? '' : nv, num = isNum(nv) ? 'num' : '';
@@ -467,7 +505,8 @@ function render() {
   const m = document.getElementById('m');
   history.replaceState(null, '', '#' + (cur + 1));
   if (cur === R.blocks.length) {
-    const open = R.blocks.filter((b, i) => suggest(i)).length;
+    const open = R.blocks.filter((b, i) => suggest(i)).length, signoff = isSignoff() && open;
+    const unpicked = R.blocks.filter((b, i) => b.options && b.options.length && !picks[i + 1] && !suggest(i)).length;
     m.innerHTML = '<h1>' + esc(R.title) + ' <span class="muted" style="font-size:15px;font-weight:400">' + esc(R.commit) + '</span></h1><table class="rev">' + R.blocks.map((b, i) => {
       const p = picks[i + 1], s = suggest(i), o = (p || s) && b.options ? b.options[(p || s).charCodeAt(0) - 65] : null;
       return '<tr><td><b>' + (i + 1) + '</b></td><td><a href="#' + (i + 1) + '" onclick="go(' + i + ');return false">' + esc(b.title) + '</a>' +
@@ -476,11 +515,14 @@ function render() {
           : o ? '<span class="muted">(' + s + ') ' + esc(o.name) + ' ★ – suggested, not saved</span>'
           : b.options ? '<span class="muted">–</span>' : '<span class="muted">info</span>') + '</td></tr>';
     }).join('') + '</table>' +
-      (open ? '<button class="confirm" onclick="confirmAll()">Confirm ' + open + ' suggested pick' + (open > 1 ? 's' : '') + '</button>' : '') +
-      '<p class="reply muted">Your picks and notes save as you go. When you have looked at everything, tell the agent you are done.</p>' + keys(false);
+      (open && !signoff ? '<button class="confirm alt" onclick="confirmAll()">Confirm ' + open + ' suggested pick' + (open > 1 ? 's' : '') + '</button>' : '') +
+      '<button class="confirm" onclick="sendRound(' + !!signoff + ')">' + (signoff ? 'Confirm and send' : sentAt ? 'Send again' : 'Send to agent') + '</button>' +
+      '<p class="reply muted">' + (sentAt ? 'Sent ✓ ' + esc(sentAt.slice(11, 16)) + ' – the agent has your answer. Changed something? Send again.'
+        : 'Picks and notes save as you go. Tap ' + (signoff ? 'Confirm and send' : 'Send') + ' when you are done – the agent is waiting for it.' +
+          (unpicked ? ' ' + unpicked + ' block' + (unpicked > 1 ? 's have' : ' has') + ' no pick yet.' : '')) + '</p>' + keys(false);
     return;
   }
-  const b = R.blocks[cur], dev = b.device || 'phone', wide = dev !== 'phone', fit = wide ? ' wide' : ' phone';
+  const b = R.blocks[cur], dev = DEVICE[b.device] ? b.device : 'phone', wide = dev !== 'phone', fit = wide ? ' wide' : ' phone';
   const gut = blockMarks(b).length ? ' gut' : '';
   const note = '<div class="notebox"><label for="note">Note for the agent (optional)</label><textarea id="note" rows="2" oninput="setNote(this.value)">' +
     esc(noteText[cur + 1] || '') + '</textarea></div>';
@@ -525,33 +567,53 @@ function keys(cmp) {
     '<span><kbd>↑</kbd><kbd>↓</kbd> step arrows</span><span><kbd>H</kbd> arrows on/off · hover an image to hide its arrows</span>' + (cmp ? '<span><kbd>F</kbd> ' + ['side by side', 'after', 'before'][view] + '</span>' : '') + '</div>';
 }
 
-// Saves run one after another, each sends the picks as they are then – so the last pick always wins.
-// Only the latest save sets the status, so «saved ✓» never shows while a newer pick is still queued.
+// Picks and notes save as per-block patches ({"3": "B"}, null clears), one request at a time, so two open tabs
+// overwrite each other only on the same block. A failed patch stays queued and goes out again with the next save.
+// Only the latest save sets the status, so «saved ✓» never shows while a newer change is still queued.
 // «saved ✓» fades out after 1.5 s; an error stays until the next good save. renderNav redraws the pill from saveMsg.
+const queued = { picks: {}, notes: {} }, failed = { picks: false, notes: false }, JSONH = { 'Content-Type': 'application/json' };
 let saving = Promise.resolve(), saveSeq = 0, saveMsg = { text: '', cls: '' }, saveTimer = 0;
 function showStatus(text, cls) {
   saveMsg = { text, cls }; clearTimeout(saveTimer);
   const s = document.getElementById('saved'); if (s) { s.textContent = text; s.className = 'saved ' + cls; }
 }
-function save(kind = 'picks') {
-  const n = ++saveSeq, done = ok => {
-    if (n !== saveSeq) return;
-    if (!ok) return showStatus(ok === false ? 'not saved!' : 'offline!', 'show err');
-    showStatus('saved ✓', 'show'); saveTimer = setTimeout(() => showStatus('saved ✓', ''), 1500);
-  };
+function save(kind, patch) {
+  Object.assign(queued[kind], patch);
+  const n = ++saveSeq;
   if (!saveMsg.cls.includes('err')) showStatus('saving…', 'show'); // a retry keeps the error up until it succeeds
-  saving = saving.then(() => fetch(kind, { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
-    body: JSON.stringify(kind === 'picks' ? picks : noteText) }))
-    .then(r => done(r.ok), () => done(null));
+  saving = saving.then(async () => {
+    for (const k of ['picks', 'notes']) {
+      const body = queued[k]; if (!Object.keys(body).length) continue;
+      queued[k] = {};
+      try { failed[k] = !(await fetch(k, { method: 'POST', headers: JSONH, keepalive: true, body: JSON.stringify(body) })).ok; } catch { failed[k] = true; }
+      if (failed[k]) queued[k] = { ...body, ...queued[k] };
+    }
+    if (n !== saveSeq) return;
+    if (failed.picks || failed.notes) return showStatus('not saved!', 'show err');
+    showStatus('saved ✓', 'show'); saveTimer = setTimeout(() => showStatus('saved ✓', ''), 1500);
+  });
+  return saving;
+}
+// The Send button: save everything, then tell the agent (`decide wait` returns). In a sign-off round it first confirms the suggestions.
+function sendRound(confirm) {
+  flushNote();
+  (confirm ? confirmAll() : save('picks', {})).then(() => {
+    if (failed.picks || failed.notes) throw new Error('not saved');
+    return fetch('done', { method: 'POST', headers: JSONH, body: '{}' });
+  }).then(r => { if (!r.ok) throw new Error('not sent'); return fetch('done'); }).then(r => r.json()).then(d => { sentAt = d.at; render(); })
+    .catch(() => showStatus('not sent!', 'show err'));
 }
 // Notes save 600 ms after the last key, and at once on a block switch or when the page goes away.
-let noteTimer = 0;
-function setNote(v) { if (v.trim()) noteText[cur + 1] = v; else delete noteText[cur + 1]; clearTimeout(noteTimer); noteTimer = setTimeout(flushNote, 600); }
-function flushNote() { if (noteTimer) { clearTimeout(noteTimer); noteTimer = 0; save('notes'); } }
+let noteTimer = 0; const noteDirty = new Set();
+function setNote(v) { if (v.trim()) noteText[cur + 1] = v; else delete noteText[cur + 1]; noteDirty.add(cur + 1); clearTimeout(noteTimer); noteTimer = setTimeout(flushNote, 600); }
+function flushNote() {
+  clearTimeout(noteTimer); noteTimer = 0; if (!noteDirty.size) return;
+  const patch = {}; noteDirty.forEach(k => { patch[k] = noteText[k] || null; }); noteDirty.clear(); save('notes', patch);
+}
 addEventListener('pagehide', flushNote);
 function pick(letter) {
   const k = cur + 1; if (picks[k] === letter) delete picks[k]; else picks[k] = letter;
-  const y = scrollY; render(); scrollTo(0, y); save();
+  const y = scrollY; render(); scrollTo(0, y); save('picks', { [k]: picks[k] || null });
 }
 // push = false when Back/Forward already moved the history (hashchange); otherwise every block switch is one history entry.
 function go(i, push = true) {

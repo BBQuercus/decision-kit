@@ -1,11 +1,13 @@
 """decide – show a human a round of things to look at or decide, and read back what they picked.
 
 A round is a folder $DECIDE_HOME/rounds/<project>/<date>-<slug>/ with round.json (spec: `decide skill`),
-the files it references, and picks.json / notes.json (written by the page while the human reviews it).
+the files it references, picks.json / notes.json (autosaved by the page while the human reviews it) and
+done.json (written when the human taps Send; `decide check` removes it, so every new version waits for a new Send).
 
   decide new <project> <slug> [--title T] [--commit C] [--repo PATH]   scaffold a round, print its folder
   decide check <round-dir>                                            validate spec + files, print the URL
   decide picks <round-dir>                                            print the human's picks and notes
+  decide wait <round-dir> [--timeout S]                               block until the human taps Send, then picks
   decide ls [project]                                                 list recent rounds with URLs
   decide demo                                                         make a demo round with every renderer
   decide skill                                                        print the agent guide (SKILL.md)
@@ -31,11 +33,14 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from http import HTTPStatus
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from mimetypes import guess_type
 from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 PKG = Path(__file__).resolve().parent
 WEB = PKG / "web"
@@ -295,6 +300,7 @@ def cmd_check(a: argparse.Namespace) -> int:
         print(f"error: {e}")
     if errors:
         return 1
+    (rdir / "done.json").unlink(missing_ok=True)  # this version of the round waits for a new Send
     print(f"ok – {url_for(rdir)}")
     return 0
 
@@ -315,6 +321,21 @@ def cmd_picks(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_wait(a: argparse.Namespace) -> int:
+    """Block until the human taps Send on the page (done.json appears), then print the picks and notes."""
+    rdir = Path(a.dir).resolve()
+    if not (rdir / "round.json").is_file():
+        print(f"not a round folder: {rdir}", file=sys.stderr)
+        return 2
+    end = time.monotonic() + a.timeout if a.timeout else None
+    while not (rdir / "done.json").exists():
+        if end and time.monotonic() > end:
+            print(f"no Send after {a.timeout:g} s – run decide wait again", file=sys.stderr)
+            return 3
+        time.sleep(1)
+    return cmd_picks(a)
+
+
 def cmd_ls(a: argparse.Namespace) -> int:
     base = ROUNDS / a.project if a.project else ROUNDS
     dirs = sorted((p.parent for p in base.glob("**/round.json")), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -327,8 +348,6 @@ def cmd_demo(_: argparse.Namespace) -> int:
     """Copy the bundled demo round (one block per renderer) into the rounds folder and check it."""
     rdir = ROUNDS / "demo" / f"{dt.date.today().isoformat()}-tour"
     shutil.copytree(PKG / "demo", rdir, dirs_exist_ok=True)
-    for f in rdir.iterdir():
-        f.touch()  # a fresh copy is never "stale"
     print(rdir)
     return cmd_check(argparse.Namespace(dir=rdir))
 
@@ -390,13 +409,27 @@ def changed_regions(before: Path, after: Path, max_regions: int = 6) -> list[tup
 def cmd_shoot(a: argparse.Namespace) -> int:
     """Add one compare block per changed CI screenshot state of a PR (before = baseline on the base branch).
 
-    Expects a GitHub Actions workflow that uploads an artifact with <state>/actual/*.png for every
-    state whose screenshot changed, and baselines committed at <baseline-dir>/<state>.png.
+    Expects a GitHub Actions workflow that uploads an artifact with <anything>/actual/<state>.png for
+    every state whose screenshot changed, and baselines committed at <baseline-dir>/<state>.png.
     """
     try:
         import PIL  # noqa: F401
     except ImportError:  # re-run under uv with Pillow; the kit itself stays stdlib-only
-        cmd = ["uv", "run", "-q", "--with", "pillow", "python", "-m", "decision_kit.cli", *sys.argv[1:]]
+        py = f"{sys.version_info.major}.{sys.version_info.minor}"
+        cmd = [
+            "uv",
+            "run",
+            "-q",
+            "--no-project",
+            "--python",
+            py,
+            "--with",
+            "pillow",
+            "python",
+            "-m",
+            "decision_kit.cli",
+        ]
+        cmd += sys.argv[1:]
         return subprocess.run(cmd, env={**os.environ, "PYTHONPATH": str(PKG.parent)}).returncode
     rdir, repo = Path(a.dir).resolve(), Path(a.repo).resolve()
 
@@ -432,7 +465,13 @@ def cmd_shoot(a: argparse.Namespace) -> int:
     spec: Round = json.loads((rdir / "round.json").read_text())
     wanted = set(a.states.split(",")) if a.states else None
     added = marks = 0
-    for actual in sorted(shots.glob("**/actual/*.png")):
+    found = sorted(shots.glob("**/actual/*.png"))
+    stems = [p.stem for p in found]
+    if dups := sorted({s for s in stems if stems.count(s) > 1}):
+        shutil.rmtree(shots)
+        print(f"several screenshots are named {', '.join(dups)}: name each PNG after its state", file=sys.stderr)
+        return 2
+    for actual in found:
         state = actual.stem
         if wanted and state not in wanted:
             continue
@@ -480,20 +519,28 @@ def cmd_shoot(a: argparse.Namespace) -> int:
     return 0
 
 
-class Handler(SimpleHTTPRequestHandler):
-    """GET / (round index), /r/<project>/<round>/ (the page), /r/…/<file>, /r/…/diff?a=&b=&by=;
-    POST /r/…/picks and /r/…/notes (autosave), /r/…/data/<name>.json (what an interactive mock saves)."""
+SAVE_LOCK = threading.Lock()  # one read-merge-write of picks.json / notes.json at a time
+PATCH_VALUE = {"picks": re.compile(r"[A-Z]"), "notes": re.compile(r".*", re.S)}
+
+
+class Handler(BaseHTTPRequestHandler):
+    """GET / (round index), /r/<project>/<round>/ (the page), /r/…/<file>, /r/…/diff?a=&b=&by=,
+    /r/…/picks|notes|done; POST /r/…/picks and /r/…/notes (per-block patches), /r/…/done (the Send button),
+    /r/…/data/<name>.json (what an interactive mock saves). Every path resolves inside the round folder."""
 
     def round_dir(self) -> tuple[Path, str] | None:
+        """The resolved round folder and the decoded rest of the path, or None if it is not a round."""
         parts = urlsplit(self.path).path.split("/")
         if len(parts) < 5 or parts[1] != "r" or not (NAME.match(parts[2]) and NAME.match(parts[3])):
             return None
-        rdir = ROUNDS / parts[2] / parts[3]
-        return (rdir, "/".join(parts[4:])) if (rdir / "round.json").is_file() else None
+        rdir = (ROUNDS / parts[2] / parts[3]).resolve()
+        if not rdir.is_relative_to(ROUNDS.resolve()) or not (rdir / "round.json").is_file():
+            return None
+        return rdir, unquote("/".join(parts[4:]))
 
     def in_round(self, rdir: Path, rel: str) -> Path | None:
         target = (rdir / rel).resolve()
-        return target if target.is_relative_to(rdir.resolve()) and target.is_file() else None
+        return target if target.is_relative_to(rdir) and target.is_file() else None
 
     def send(self, code: int, body: bytes, ctype: str) -> None:
         self.send_response(code)
@@ -512,7 +559,7 @@ class Handler(SimpleHTTPRequestHandler):
             asset = WEB / "assets" / name
             if "/" in name or not asset.is_file():
                 return self.send(404, b"not found", "text/plain")
-            ctype = "application/manifest+json" if name.endswith(".webmanifest") else self.guess_type(str(asset))
+            ctype = "application/manifest+json" if name.endswith(".webmanifest") else ctype_of(asset)
             return self.send(200, asset.read_bytes(), ctype)
         found = self.round_dir()
         if not found:
@@ -520,9 +567,9 @@ class Handler(SimpleHTTPRequestHandler):
         rdir, rest = found
         if rest in ("", "index.html"):
             return self.send(200, (WEB / "app.html").read_bytes(), "text/html; charset=utf-8")
-        if rest in ("picks", "notes"):
-            p = rdir / f"{rest}.json"
-            return self.send(200, p.read_bytes() if p.exists() else b"{}", "application/json")
+        if rest in ("picks", "notes", "done"):
+            p = self.in_round(rdir, f"{rest}.json")
+            return self.send(200, p.read_bytes() if p else b"{}", "application/json")
         if rest == "diff":
             q = parse_qs(urlsplit(self.path).query)
             fa, fb = (self.in_round(rdir, q.get(k, [""])[0]) for k in ("a", "b"))
@@ -534,7 +581,7 @@ class Handler(SimpleHTTPRequestHandler):
         target = self.in_round(rdir, rest)
         if not target:
             return self.send(404, b"not found", "text/plain")
-        ctype = self.guess_type(str(target))
+        ctype = ctype_of(target)
         data = target.read_bytes()
         # Safari plays a <video> only when the server answers byte ranges (206)
         rng = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
@@ -564,38 +611,52 @@ class Handler(SimpleHTTPRequestHandler):
         found = self.round_dir()
         if not found:
             return self.send(404, b"not found", "text/plain")
+        # Browsers mark every request with Sec-Fetch-Site; only the round page and its own mocks may write.
+        if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+            return self.send(HTTPStatus.FORBIDDEN, b"cross-site write refused", "text/plain")
         rdir, rest = found
         data = re.fullmatch(r"data/([a-z0-9-]{1,40})\.json", rest)
         try:
             if data:  # any JSON up to 512 KB, read back by the agent from the round folder
                 body = self.read_body(512_000)
-                (rdir / "data").mkdir(exist_ok=True)
-                write_atomic(rdir / "data" / f"{data[1]}.json", json.dumps(body, indent=1, ensure_ascii=False) + "\n")
+                ddir = rdir / "data"
+                ddir.mkdir(exist_ok=True)
+                if not ddir.resolve().is_relative_to(rdir):
+                    return self.send(HTTPStatus.FORBIDDEN, b"data/ points outside the round", "text/plain")
+                write_atomic(ddir / f"{data[1]}.json", json.dumps(body, indent=1, ensure_ascii=False) + "\n")
                 return self.send(200, b"saved", "text/plain")
-            if rest == "picks":
-                body = self.read_body(16_000)
-                if not (
-                    isinstance(body, dict)
-                    and all(re.fullmatch(r"\d{1,3}", k) and re.fullmatch(r"[A-Z]", v) for k, v in body.items())
-                ):
-                    raise ValueError('picks must be {"<block number>": "<letter>"}')
-            elif rest == "notes":
-                body = self.read_body(256_000)
-                if not (
-                    isinstance(body, dict)
-                    and all(re.fullmatch(r"\d{1,3}", k) and isinstance(v, str) for k, v in body.items())
-                ):
-                    raise ValueError('notes must be {"<block number>": "<text>"}')
-                body = {k: v for k, v in body.items() if v.strip()}
-            else:
+            if rest not in ("picks", "notes", "done"):
                 return self.send(404, b"not found", "text/plain")
+            if not self.headers.get("Content-Type", "").startswith("application/json"):
+                raise ValueError("send Content-Type: application/json")
+            patch = self.read_body(256_000)
+            if rest == "done":  # the Send button: `decide wait` returns
+                write_atomic(rdir / "done.json", json.dumps({"at": dt.datetime.now().isoformat(timespec="seconds")}))
+                return self.send(200, b"sent", "text/plain")
+            ok = PATCH_VALUE[rest]
+            if not (
+                isinstance(patch, dict)
+                and all(
+                    re.fullmatch(r"\d{1,3}", k) and (v is None or isinstance(v, str) and ok.fullmatch(v))
+                    for k, v in patch.items()
+                )
+            ):
+                raise ValueError(f'{rest} must be {{"<block number>": <value or null>}}')
         except ValueError as e:
             return self.send(HTTPStatus.BAD_REQUEST, str(e).encode(), "text/plain")
-        write_atomic(rdir / f"{rest}.json", json.dumps(body, indent=1, ensure_ascii=False) + "\n")
+        # A patch touches only its blocks, so two open tabs overwrite each other only on the same block.
+        with SAVE_LOCK:
+            merged = {**read_json(rdir / f"{rest}.json"), **patch}
+            merged = {k: v for k, v in sorted(merged.items(), key=lambda kv: int(kv[0])) if v and v.strip()}
+            write_atomic(rdir / f"{rest}.json", json.dumps(merged, indent=1, ensure_ascii=False) + "\n")
         self.send(200, b"saved", "text/plain")
 
     def log_message(self, format: str, *args: Any) -> None:
         pass
+
+
+def ctype_of(path: Path) -> str:
+    return guess_type(path.name)[0] or "application/octet-stream"
 
 
 def index_html() -> str:
@@ -611,9 +672,10 @@ def index_html() -> str:
         picked = len(read_json(d / "picks.json"))
         decidable = sum(1 for b in spec.get("blocks", []) if b.get("options"))
         when = dt.datetime.fromtimestamp(spec_path.stat().st_mtime)
+        sent = " · sent" if (d / "done.json").exists() else ""
         rows.append(
-            f'<a href="r/{d.parent.name}/{d.name}/"><b>{escape(spec.get("title", d.name))}</b>'
-            f"<span>{d.parent.name} · {when:%Y-%m-%d %H:%M} · {picked}/{decidable} picked</span></a>"
+            f'<a href="r/{escape(d.parent.name)}/{escape(d.name)}/"><b>{escape(spec.get("title", d.name))}</b>'
+            f"<span>{escape(d.parent.name)} · {when:%Y-%m-%d %H:%M} · {picked}/{decidable} picked{sent}</span></a>"
         )
     empty = "<p>No rounds yet. Run <code>decide demo</code> for a tour.</p>"
     return (WEB / "index.html").read_text().replace("<!--ROUNDS-->", "\n".join(rows) or empty)
@@ -644,6 +706,10 @@ def main() -> int:
     p = sub.add_parser("picks")
     p.add_argument("dir")
     p.set_defaults(f=cmd_picks)
+    p = sub.add_parser("wait")
+    p.add_argument("dir")
+    p.add_argument("--timeout", type=float, default=0, help="seconds; 0 waits for ever (exit 3 on timeout)")
+    p.set_defaults(f=cmd_wait)
     p = sub.add_parser("ls")
     p.add_argument("project", nargs="?")
     p.add_argument("-n", type=int, default=15)

@@ -2,7 +2,7 @@
 
 Your coding agent made three UI variants, a refactor, a new eval run and a README rewrite. Now it needs you to look and decide.
 
-`decide` gives the agent one page format for that. The agent builds a **round** – screenshots, HTML mocks, code diffs, data tables, plots, doc changes – with arrows on what changed and a recommendation per block. You go through it on your phone or desktop, pick A–E, add a note where you want, and the agent reads your answers back from the command line.
+`decide` gives the agent one page format for that. The agent builds a **round** – screenshots, HTML mocks, code diffs, data tables, plots, doc changes – with arrows on what changed and a recommendation per block. You go through it on your phone or desktop, pick A–E, add a note where you want and tap **Send**. The agent was waiting for that and goes on – no «I'm done» in chat.
 
 Works with any agent that can run a shell: Claude Code, Codex, Cursor, Aider, your own. Python standard library only, no build step.
 
@@ -43,7 +43,7 @@ Add this to your `AGENTS.md`, `CLAUDE.md` or equivalent:
 ## Decisions with pictures
 When I must look at something to decide (UI, diffs, tables, plots, doc changes) or a decision has more
 than two parts, make a decision round. Run `decide skill` once to read how, then follow it.
-Send me the URL from `decide check`, stop, and read my answer with `decide picks` when I say I'm done.
+Send me the URL from `decide check`, then wait for my answer with `decide wait <round>` (in the background if you can).
 ```
 
 `decide skill` prints the full guide ([`SKILL.md`](src/decision_kit/SKILL.md)): steps, rules and the `round.json` spec. For Claude Code you can also install it as a skill:
@@ -60,13 +60,14 @@ decide new shop retry-logic --commit $(git rev-parse --short HEAD) --repo .
 #   the agent copies screenshots, mocks or files there and writes round.json
 decide check ~/.decision-kit/rounds/shop/2026-12-04-retry-logic
 # → ok – http://localhost:8799/r/shop/2026-12-04-retry-logic/
-#   you review; picks and notes save as you go
-decide picks ~/.decision-kit/rounds/shop/2026-12-04-retry-logic
+#   the agent sends you the URL
+decide wait ~/.decision-kit/rounds/shop/2026-12-04-retry-logic
+#   you review (picks and notes save as you go) and tap Send – then it prints:
 # → 1 fetch() retries: B – Needs changes
 #     note: Cap the back-off at 4 s.
 ```
 
-Keyboard on desktop: `←`/`→` blocks, `A`–`E` pick, `↑`/`↓` step through arrows, `H` hide arrows, `F` before/after/both. On a phone: swipe between blocks, hold a picture to hide its arrows. A round with «sign-off» in its title preselects the agent's recommendations, so a ship/no-ship review is one tap on «Confirm».
+Keyboard on desktop: `←`/`→` blocks, `A`–`E` pick, `↑`/`↓` step through arrows, `H` hide arrows, `F` before/after/both. On a phone: swipe between blocks, hold a picture to hide its arrows. A round with «sign-off» in its title preselects the agent's recommendations, so a ship/no-ship review is one tap on «Confirm and send».
 
 ## Look at rounds from your phone
 
@@ -76,7 +77,7 @@ Keyboard on desktop: `←`/`→` blocks, `A`–`E` pick, `↑`/`↓` step throug
 - **SSH tunnel:** `ssh -L 8799:localhost:8799 <host>` and open `http://localhost:8799/`.
 - **Local network:** `decide serve --host 0.0.0.0` and `DECIDE_URL=http://<lan-ip>:8799/`.
 
-There is no login. Anyone who reaches the server can see every round and pick for you, and `info` bodies and mocks run as trusted HTML. Do not put it on the open internet.
+There is no login. Anyone who reaches the server can see every round and pick for you, and `info` bodies and mocks run as trusted HTML. Other websites cannot write to it (cross-site writes are refused), but do not put it on the open internet.
 
 ## Configuration
 
@@ -96,7 +97,7 @@ If your CI shoots visual-regression screenshots, `decide shoot` turns a PR's cha
 decide shoot <round> --pr 42 --repo . --workflow ci.yml --artifact visual-results --baseline-dir e2e/visual/baseline
 ```
 
-It expects a GitHub Actions artifact with `<state>/actual/*.png` for every changed state and baselines at `<baseline-dir>/<state>.png` on the base branch. It needs `gh` and `uv` (Pillow runs through uv).
+It expects a GitHub Actions artifact with `<anything>/actual/<state>.png` for every changed state (one PNG per state name) and baselines at `<baseline-dir>/<state>.png` on the base branch. It needs `gh` and `uv` (Pillow runs through uv).
 
 ## Development
 

@@ -1,4 +1,4 @@
-"""Tests for the spec check, the text diff and the autosave endpoints."""
+"""Tests for the spec check, the text diff, the autosave endpoints and the Send → `decide wait` handoff."""
 
 import json
 import shutil
@@ -93,8 +93,8 @@ def server(rounds: Path) -> Iterator[str]:
     httpd.shutdown()
 
 
-def post(url: str, body: object) -> int:
-    req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"})
+def post(url: str, body: object, **headers: str) -> int:
+    req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json", **headers})
     try:
         return urllib.request.urlopen(req).status
     except urllib.error.HTTPError as e:
@@ -116,4 +116,35 @@ def test_diff_endpoint_serves_only_files_in_the_round(server: str) -> None:
     assert {o["op"] for o in ops} == {"equal", "delete", "insert"}
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(server + "diff?by=lines&a=../../../etc/passwd&b=client_after.py")
+    assert e.value.code == 404
+
+
+def test_saves_are_per_block_patches_and_only_same_origin(rounds: Path, server: str) -> None:
+    assert post(server + "picks", {"1": "A", "2": "B"}) == 200
+    assert post(server + "picks", {"2": None, "3": "A"}) == 200  # another tab: clears 2, sets 3, keeps 1
+    assert json.loads((rounds / "demo" / "tour" / "picks.json").read_text()) == {"1": "A", "3": "A"}
+    assert post(server + "picks", {"1": "C"}, **{"Sec-Fetch-Site": "cross-site"}) == 403
+    assert post(server + "data/x.json", {}, **{"Sec-Fetch-Site": "same-site"}) == 403
+
+
+def test_send_ends_decide_wait_and_check_resets_it(rounds: Path, server: str, capsys) -> None:
+    rdir = rounds / "demo" / "tour"
+    args = type("A", (), {"dir": rdir, "timeout": 0.5})
+    assert post(server + "picks", {"1": "A"}) == 200
+    assert cli.cmd_wait(args) == 3  # nothing sent yet
+    assert post(server + "done", {}) == 200
+    assert cli.cmd_wait(args) == 0
+    assert "1 Backend: retries in fetch(): A – Ship it" in capsys.readouterr().out
+    assert cli.cmd_check(args) == 0  # a new version of the round waits for a new Send
+    assert not (rdir / "done.json").exists()
+
+
+def test_a_round_that_links_outside_the_rounds_folder_is_not_served(
+    rounds: Path, server: str, tmp_path_factory
+) -> None:
+    outside = tmp_path_factory.mktemp("outside")
+    shutil.copytree(rounds / "demo" / "tour", outside / "tour")
+    (rounds / "demo" / "link").symlink_to(outside / "tour")
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(server.replace("/tour/", "/link/") + "round.json")
     assert e.value.code == 404

@@ -1,11 +1,11 @@
 ---
 name: decide
-description: Show the human a round of things to look at or decide – UI mocks, before/after screenshots, code diffs, data tables, plots, doc changes, multi-part questions – as one page they can review on a phone or desktop, then read back their picks and notes. Use whenever a decision needs a picture, a diff or a table, or has more than two parts.
+description: Show the human a round of things to look at or decide – UI mocks, before/after screenshots, code diffs, data tables, plots, doc changes, multi-part questions – as one page they can review on a phone or desktop, then wait for them to tap Send and read back their picks and notes. Use whenever a decision needs a picture, a diff or a table, or has more than two parts.
 ---
 
 # decide – rounds for the human
 
-A **round** is one page with numbered **blocks**. Each block shows one thing to look at or one decision. The human picks an option per block (A–E) and can write a note per block. You read both back with `decide picks`.
+A **round** is one page with numbered **blocks**. Each block shows one thing to look at or one decision. The human picks an option per block (A–E), can write a note per block, and taps **Send** when done. `decide wait` returns at that moment with the picks and notes.
 
 Use a round when the human must see something to decide: a UI change, a refactor, eval results, a plot, a README rewrite. For a quick text-only question, ask in chat instead.
 
@@ -19,9 +19,10 @@ Use a round when the human must see something to decide: a UI change, a refactor
    Take screenshots after the last code change. Copy text files as they are (for a diff: `git show <base>:path > before.py`).
 3. **Write `round.json`** (spec below).
 4. **Mark what matters.** Every visible change gets a `changed` mark. Use `look` for a spot the human must check and `critique` for a spot you are unsure about. Keep it to 6 marks per visual or fewer. On an image or mock, a mark is `x`/`y` in % of the picture. On a text file, a mark is `line` (1-based; a data row for tables).
-5. **Run `decide check <folder>`.** Fix every `error` and every `warn` (a stale file warning means: take the shot again).
-6. **Send the URL** that `decide check` prints, with one line on what the round holds. Then stop and wait for the human.
-7. **Read the answer.** When the human says they are done, run `decide picks <folder>`. It prints each block's pick and note. If the human also replied in chat and the two disagree, the chat reply wins. Start your answer with one line that repeats what you understood.
+5. **Run `decide check <folder>`.** Fix every `error` and every `warn` (a stale file warning means: take the shot again). A passing check also resets Send, so run it again after every change to a round you already sent.
+6. **Send the URL** that `decide check` prints, with one line on what the round holds.
+7. **Wait for Send.** Run `decide wait <folder>`. It blocks until the human taps Send, then prints each block's pick and note. If your harness can run a command in the background and wake you when it exits, do that and end your turn; otherwise run it in the foreground. Never ask the human to tell you they are done. On a timeout (exit 3; your harness may also stop it), run it again. If the human answers in chat first, stop the wait and use their reply.
+8. **Act on the answer.** Start with one line that repeats what you understood. If a chat reply and the page disagree, the chat reply wins. `decide picks <folder>` prints the current picks and notes at any time.
 
 `decide serve` must be running for the URL to work. If it is not, start it in the background (`decide serve`), or tell the human to.
 
@@ -32,9 +33,9 @@ Use a round when the human must see something to decide: a UI change, a refactor
 - At most 5 options per block (keys A–E). Give options plain names («Dropdown», not «A – Dropdown»): the page adds the letter.
 - Refer to blocks and options by position in chat: «2» is block 2, «2B» is its option B.
 - `compare` shows before/after. Two images or mocks show side by side. Two text files show as one diff: unified for code, redline for Markdown, cell diff for tables (rows matched by their first column).
-- In a `compare` block, and in every block of a round whose title or folder contains «sign-off», the page shows `recommend` as a dashed suggestion. The human confirms all suggestions with one button. Set `recommend` there only when you would ship it.
+- In a `compare` block, and in every block of a round whose title or folder contains «sign-off», the page shows `recommend` as a dashed suggestion. In a sign-off round, one «Confirm and send» button saves all suggestions and sends. Set `recommend` there only when you would ship it.
 - `info` bodies are trusted HTML. Keep them short; the page scrolls only vertically, so never put a sideways scroller in them.
-- A mock can save data for you: a `POST` of JSON to `data/<name>.json` (relative to the page) lands in the round folder.
+- A mock can save data for you: a `POST` of JSON to `data/<name>.json` (relative to the page) lands in the round folder. Only the round's own pages may write.
 
 ## Spec (`round.json`)
 
@@ -76,7 +77,8 @@ Use a round when the human must see something to decide: a UI change, a refactor
 ```
 decide new <project> <slug> [--title T] [--commit C] [--repo PATH]
 decide check <folder>       validate, print the URL
-decide picks <folder>       the human's picks and notes
+decide wait <folder>        block until the human taps Send, then print picks and notes
+decide picks <folder>       the human's picks and notes, now
 decide ls [project]         recent rounds with URLs
 decide demo                 a tour round with every block type
 decide serve                the page server (DECIDE_HOME, DECIDE_PORT, DECIDE_URL)
