@@ -248,6 +248,10 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
                 errors.append(f"{where}: before and after must both be text files ('file'), or both visuals")
         if kind in ("info", "question") and "visual" in b:
             visual(f"{where} visual", b["visual"], need=True)
+        # A section header («Proposals:», «Part 2») is a page with nothing to see or decide.
+        body_text = re.sub(r"<[^>]*>", "", b.get("body", "")).strip()
+        if kind == "info" and not opts and "visual" not in b and len(body_text) < 120:
+            warns.append(f"{where}: info block with almost no content – drop it; say it in the next question")
     return errors, warns
 
 

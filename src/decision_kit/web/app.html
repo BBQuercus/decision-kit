@@ -79,7 +79,8 @@ h1 { font-size: 22px; margin: 0; overflow-wrap: anywhere; }
 
 .fig { margin: 0; display: grid; gap: 6px; align-content: start; }
 .fig .side { font: 700 11px ui-monospace, monospace; text-transform: uppercase; color: var(--muted); letter-spacing: .04em; }
-.vis { position: relative; }
+/* No iOS long-press callout or image preview: a held finger hides the arrows (see «peek» below). */
+.vis { position: relative; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .gut .vis, .gut .fig .side { margin: 0 var(--gut); } /* room for the arrow badges, on every visual of the block so all keep one size */
 .vis .clip { position: relative; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: var(--card); }
 .vis img { display: block; width: 100%; height: auto; }
@@ -119,6 +120,7 @@ body.nomarks svg.marks { opacity: 0; }
 
 table.rev { border-collapse: collapse; width: 100%; max-width: 760px; margin-top: 12px; }
 table.rev td { padding: 10px 6px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+table.rev td:first-child { width: 1%; white-space: nowrap; } /* block number: «10» never breaks into «1» over «0» */
 .reply { margin-top: 18px; max-width: 760px; }
 .confirm { margin-top: 18px; padding: 12px 18px; border: 0; border-radius: 12px; background: var(--ok); color: #fff; font-weight: 700; font-size: 16px; }
 .confirm.alt { background: none; color: var(--ink); border: 1.5px solid var(--line); margin-right: 8px; }
@@ -180,6 +182,8 @@ if (!location.pathname.endsWith('/')) location.replace(location.pathname + '/' +
 const DEVICE = { phone: [390, 844], tablet: [1180, 820], desktop: [1440, 900] };
 const L = i => String.fromCharCode(65 + i);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// question, why and desc: plain text that may hold a few inline tags (<b> <i> <em> <strong> <code> <br>); everything else stays escaped.
+const rich = s => esc(s).replace(/&lt;(\/?)(b|i|em|strong|code|br)\s*\/?&gt;/g, '<$1$2>');
 const TAGS = ['changed', 'look', 'critique'], tagOf = m => TAGS.includes(m.tag) ? m.tag : 'changed';
 // A file name from round.json as a URL path: each segment encoded, so spaces, # and ? load the right file.
 const enc = f => String(f).split('/').map(encodeURIComponent).join('/');
@@ -535,13 +539,13 @@ function render() {
     body = note + '<div class="cards' + fit + gut + '">' + b.options.map((o, i) => {
       const html = '<div class="card' + state(L(i)) + '"><button class="pickarea" aria-pressed="' + (picks[cur + 1] === L(i)) + '" onclick="pick(\'' + L(i) + '\')">' +
         '<span class="hd"><span class="radio"></span><b>' + L(i) + ' · ' + esc(o.name) + '</b>' + (b.recommend === L(i) ? '<span class="rec">★ recommended</span>' : '') + '</span>' +
-        (o.desc ? '<small class="muted">' + esc(o.desc) + '</small>' : '') + visual(o, dev, '', n) + '</button>' + notes(o, n) + '</div>';
+        (o.desc ? '<small class="muted">' + rich(o.desc) + '</small>' : '') + visual(o, dev, '', n) + '</button>' + notes(o, n) + '</div>';
       n += (o.marks || []).length; return html;
     }).join('') + '</div>';
   } else {
     const choices = b.options && b.options.length ? '<div class="choices" role="group">' + b.options.map((o, i) =>
       '<button class="choice' + state(L(i)) + '" aria-pressed="' + (picks[cur + 1] === L(i)) + '" onclick="pick(\'' + L(i) + '\')"><span class="radio"></span><span><b>' + L(i) + ' · ' + esc(o.name) + '</b>' +
-      (b.recommend === L(i) ? ' <span class="star">★</span>' : '') + (o.desc ? '<small>' + esc(o.desc) + '</small>' : '') + '</span></button>').join('') + '</div>' : '';
+      (b.recommend === L(i) ? ' <span class="star">★</span>' : '') + (o.desc ? '<small>' + rich(o.desc) + '</small>' : '') + '</span></button>').join('') + '</div>' : '';
     if (b.kind === 'compare' && b.before.file) {
       // Two text files: one diff view, the arrows of both sides listed below it.
       const id = 'v' + Math.random().toString(36).slice(2), nb = (b.before.marks || []).length;
@@ -559,8 +563,8 @@ function render() {
     }
   }
   const rec = b.recommend && b.options ? b.options[b.recommend.charCodeAt(0) - 65] : null;
-  m.innerHTML = '<h1>' + esc(b.title) + '</h1>' + (b.question ? '<div class="q muted">' + esc(b.question) + '</div>' : '<div class="q"></div>') +
-    (rec ? '<div class="call"><span class="star">★ Recommended: ' + esc(b.recommend) + ' ' + esc(rec.name) + '.</span> ' + esc(b.why || '') + '</div>' : '') +
+  m.innerHTML = '<h1>' + esc(b.title) + '</h1>' + (b.question ? '<div class="q muted">' + rich(b.question) + '</div>' : '<div class="q"></div>') +
+    (rec ? '<div class="call"><span class="star">★ Recommended: ' + esc(b.recommend) + ' ' + esc(rec.name) + '.</span> ' + rich(b.why) + '</div>' : '') +
     (suggest(cur) ? '<p class="muted" style="margin:-8px 0 14px">' + suggest(cur) + ' is suggested. Confirm all suggestions on the Review page, or pick here.</p>' : '') +
     body + keys(b.kind === 'compare' && !b.before.file);
   layout();
@@ -663,7 +667,7 @@ addEventListener('touchend', e => {
 addEventListener('resize', () => { if (R) { layout(); fitNav(); } }); // arrow badges are sized in CSS pixels, so redraw them too
 // A typed or linked #<n>, and browser back/forward, switch the block (render() itself uses replaceState, which fires no hashchange).
 addEventListener('hashchange', () => { const i = +location.hash.slice(1) - 1; if (R && i >= 0 && i !== cur) go(i, false); });
-// Touch has no hover: holding a finger on an image hides its arrows until release.
+// Touch has no hover: holding a finger on an image hides its arrows until release (the CSS turns off the iOS image preview).
 addEventListener('pointerdown', e => { const v = e.pointerType === 'touch' && e.target.closest('.vis'); if (v) v.classList.add('peek'); });
 ['pointerup', 'pointercancel'].forEach(t => addEventListener(t, () => document.querySelectorAll('.vis.peek').forEach(v => v.classList.remove('peek'))));
 </script>

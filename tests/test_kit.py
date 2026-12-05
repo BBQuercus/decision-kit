@@ -50,6 +50,14 @@ def test_check_catches_bad_text_visuals(rounds: Path, change, error: str) -> Non
     assert any(error in e for e in errors), errors
 
 
+def test_check_warns_about_a_section_header_block(rounds: Path) -> None:
+    rdir = rounds / "demo" / "tour"
+    header = {"kind": "info", "title": "Proposals", "body": "<p>One block each.</p>"}
+    edit_spec(rdir, lambda s: s["blocks"].insert(1, header))
+    _, warns = cli.check_round(rdir)
+    assert any("block 2: info block with almost no content" in w for w in warns), warns
+
+
 def test_text_diff_lines_turns_replace_into_delete_then_insert() -> None:
     ops = cli.text_diff("a\nb\nc\n", "a\nB\nc\nd\n", "lines")
     assert [(o["op"], o["a0"], o["b0"], o["items"]) for o in ops] == [
