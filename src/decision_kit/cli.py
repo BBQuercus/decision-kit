@@ -26,6 +26,7 @@ import argparse
 import datetime as dt
 import difflib
 import hashlib
+import html
 import json
 import os
 import re
@@ -253,7 +254,7 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
             kind == "info"
             and not opts
             and "visual" not in b
-            and len(re.sub(r"<[^>]*>", "", b.get("body") or "").strip()) < 120
+            and len(html.unescape(re.sub(r"<[^>]*>", "", str(b.get("body") or ""))).strip()) < 120  # shown text
         ):
             warns.append(f"{where}: info block with almost no content – drop it; say it in the next question")
     return errors, warns
