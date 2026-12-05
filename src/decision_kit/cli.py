@@ -120,11 +120,21 @@ def inside(base: Path, rel: str) -> Path | None:
     return target if target.is_relative_to(base.resolve()) and target.is_file() else None
 
 
-def round_rev(rdir: Path) -> str:
-    """The version of a round: a hash of round.json and of .rev, a token that every passing `decide check` renews
-    (so a new screenshot counts too). The page sends it with every write, so a tab of an older version cannot answer."""
+def round_rev(rdir: Path, spec: bytes | None = None) -> str:
+    """The version of a round: a hash of round.json (pass the bytes you serve or use) and of .rev, a token that every
+    passing `decide check` renews, so a new screenshot counts too. The page sends it with every write, and done.json
+    records it, so neither an older tab nor an older Send can answer a newer version."""
     rev = inside(rdir, ".rev")
-    return hashlib.sha1(rdir.joinpath("round.json").read_bytes() + (rev.read_bytes() if rev else b"")).hexdigest()[:12]
+    spec = rdir.joinpath("round.json").read_bytes() if spec is None else spec
+    return hashlib.sha1(spec + (rev.read_bytes() if rev else b"")).hexdigest()[:12]
+
+
+def round_at(project: str, name: str) -> Path | None:
+    """The resolved folder of round <project>/<name>, or None if it is not a round inside the rounds folder."""
+    if not (NAME.match(project) and NAME.match(name)):
+        return None
+    rdir = (ROUNDS / project / name).resolve()
+    return rdir if rdir.is_relative_to(ROUNDS.resolve()) and inside(rdir, "round.json") else None
 
 
 def url_for(rdir: Path) -> str:
@@ -322,18 +332,18 @@ def cmd_check(a: argparse.Namespace) -> int:
 
 def cmd_picks(a: argparse.Namespace) -> int:
     rdir = Path(a.dir).resolve()
-    print(answer_text(rdir, read_json(rdir / "picks.json"), read_json(rdir / "notes.json")), end="")
+    spec: Round = json.loads((rdir / "round.json").read_text())
+    print(answer_text(spec, read_json(rdir / "picks.json"), read_json(rdir / "notes.json")), end="")
     return 0
 
 
-def answer_text(rdir: Path, picks: dict[str, str], notes: dict[str, str]) -> str:
+def answer_text(spec: Round, picks: dict[str, str], notes: dict[str, str]) -> str:
     """One line per block (pick, or – when open), and its note indented below."""
-    spec: Round = json.loads((rdir / "round.json").read_text())
     out = ""
     for n, b in enumerate(spec["blocks"], 1):
         letter, opts = picks.get(str(n)), b.get("options", [])
         if letter and 0 <= ord(letter) - 65 < len(opts):
-            star = " (★ recommended)" if b.get("recommend", "").upper() == letter else ""
+            star = " (★ recommended)" if (b.get("recommend") or "").upper() == letter else ""
             out += f"{n} {b['title']}: {letter} – {opts[ord(letter) - 65]['name']}{star}\n"
         elif opts or notes.get(str(n)):
             out += f"{n} {b['title']}: –\n"
@@ -349,9 +359,8 @@ def cmd_wait(a: argparse.Namespace) -> int:
         print(f"not a round folder: {rdir}", file=sys.stderr)
         return 2
     end = time.monotonic() + a.timeout if a.timeout else None
-    while "answer" not in (
-        sent := read_json(inside(rdir, "done.json"))
-    ):  # a marker without a snapshot needs a new Send
+    # Only a Send of this version counts: not a marker from an older kit (no answer), not one for an older version.
+    while (sent := read_json(inside(rdir, "done.json"))).get("rev") != round_rev(rdir) or "answer" not in sent:
         left = end - time.monotonic() if end else 1
         if left <= 0:
             print(f"no Send after {a.timeout:g} s – run decide wait again", file=sys.stderr)
@@ -556,12 +565,8 @@ class Handler(BaseHTTPRequestHandler):
     def round_dir(self) -> tuple[Path, str] | None:
         """The resolved round folder and the decoded rest of the path, or None if it is not a round."""
         parts = urlsplit(self.path).path.split("/")
-        if len(parts) < 5 or parts[1] != "r" or not (NAME.match(parts[2]) and NAME.match(parts[3])):
-            return None
-        rdir = (ROUNDS / parts[2] / parts[3]).resolve()
-        if not rdir.is_relative_to(ROUNDS.resolve()) or not inside(rdir, "round.json"):
-            return None
-        return rdir, unquote("/".join(parts[4:]))
+        rdir = len(parts) >= 5 and parts[1] == "r" and round_at(parts[2], parts[3])
+        return (rdir, unquote("/".join(parts[4:]))) if rdir else None
 
     def send(self, code: int, body: bytes, ctype: str, headers: dict[str, str] | None = None) -> None:
         self.send_response(code)
@@ -592,7 +597,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, (WEB / "app.html").read_bytes(), "text/html; charset=utf-8")
         if rest == "round.json":  # round_dir() made sure it resolves inside the round
             body = (rdir / "round.json").read_bytes()
-            return self.send(200, body, "application/json", {"X-Round-Rev": round_rev(rdir)})
+            return self.send(200, body, "application/json", {"X-Round-Rev": round_rev(rdir, body)})
         if rest in ("picks", "notes", "done"):
             p = inside(rdir, f"{rest}.json")
             return self.send(200, p.read_bytes() if p else b"{}", "application/json")
@@ -668,13 +673,18 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as e:
             return self.send(HTTPStatus.BAD_REQUEST, str(e).encode(), "text/plain")
         with SAVE_LOCK:
-            if self.headers.get("X-Round-Rev") not in (None, "", round_rev(rdir)):
+            spec_bytes = (
+                rdir / "round.json"
+            ).read_bytes()  # one read: the revision and the Send answer use the same spec
+            rev = round_rev(rdir, spec_bytes)
+            if self.headers.get("X-Round-Rev") not in (None, "", rev):
                 return self.send(HTTPStatus.CONFLICT, b"the round changed - reload the page", "text/plain")
             if rest == "done":  # the Send button: `decide wait` prints this snapshot; later autosaves do not count
                 picks, notes = read_json(inside(rdir, "picks.json")), read_json(inside(rdir, "notes.json"))
                 sent = {
                     "at": dt.datetime.now().isoformat(timespec="seconds"),
-                    "answer": answer_text(rdir, picks, notes),
+                    "rev": rev,
+                    "answer": answer_text(json.loads(spec_bytes), picks, notes),
                 }
                 write_atomic(rdir / "done.json", json.dumps(sent, indent=1, ensure_ascii=False) + "\n")
                 return self.send(200, b"sent", "text/plain")
@@ -696,9 +706,9 @@ def index_html() -> str:
     from html import escape
 
     rows = []
-    found = (inside(ROUNDS, p.relative_to(ROUNDS).as_posix()) for p in ROUNDS.glob("*/*/round.json"))
-    for spec_path in sorted(filter(None, found), key=lambda p: p.stat().st_mtime, reverse=True)[:60]:
-        d = spec_path.parent
+    found = (round_at(p.parent.parent.name, p.parent.name) for p in ROUNDS.glob("*/*/round.json"))
+    for d in sorted(filter(None, found), key=lambda d: (d / "round.json").stat().st_mtime, reverse=True)[:60]:
+        spec_path = d / "round.json"
         try:
             spec: Round = json.loads(spec_path.read_text())
         except ValueError:
@@ -706,7 +716,7 @@ def index_html() -> str:
         picked = len(read_json(inside(d, "picks.json")))
         decidable = sum(1 for b in spec.get("blocks", []) if b.get("options"))
         when = dt.datetime.fromtimestamp(spec_path.stat().st_mtime)
-        sent = " · sent" if (d / "done.json").exists() else ""
+        sent = " · sent" if "answer" in read_json(inside(d, "done.json")) else ""
         rows.append(
             f'<a href="r/{escape(d.parent.name)}/{escape(d.name)}/"><b>{escape(spec.get("title", d.name))}</b>'
             f"<span>{escape(d.parent.name)} · {when:%Y-%m-%d %H:%M} · {picked}/{decidable} picked{sent}</span></a>"

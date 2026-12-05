@@ -188,7 +188,7 @@ let R, REV = '', picks = {}, noteText = {}, sentAt = null, cur = 0, focus = 0, v
 // REV: the round.json version this tab shows. Every write sends it; after the agent changes the round, an old tab gets 409.
 Promise.all(['round.json', 'picks', 'notes', 'done'].map(u => fetch(u).then(r => { if (u === 'round.json') REV = r.headers.get('X-Round-Rev') || ''; return r.json(); })))
   .then(([spec, p, nt, dn]) => {
-  R = spec; picks = p; noteText = nt; sentAt = dn.at || null; document.title = R.title;
+  R = spec; picks = p; noteText = nt; sentAt = dn.answer ? dn.at : null; // a marker without an answer (older kit) is not a Send document.title = R.title;
   R.blocks.forEach(b => { if (b.recommend) b.recommend = String(b.recommend).toUpperCase(); });
   cur = Math.min(+(location.hash.slice(1) || 1) - 1, R.blocks.length); if (!(cur >= 0)) cur = 0;
   render();
