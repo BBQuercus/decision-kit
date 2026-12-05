@@ -716,7 +716,8 @@ def index_html() -> str:
         picked = len(read_json(inside(d, "picks.json")))
         decidable = sum(1 for b in spec.get("blocks", []) if b.get("options"))
         when = dt.datetime.fromtimestamp(spec_path.stat().st_mtime)
-        sent = " · sent" if "answer" in read_json(inside(d, "done.json")) else ""
+        done = read_json(inside(d, "done.json"))
+        sent = " · sent" if "answer" in done and done.get("rev") == round_rev(d) else ""
         rows.append(
             f'<a href="r/{escape(d.parent.name)}/{escape(d.name)}/"><b>{escape(spec.get("title", d.name))}</b>'
             f"<span>{escape(d.parent.name)} · {when:%Y-%m-%d %H:%M} · {picked}/{decidable} picked{sent}</span></a>"
