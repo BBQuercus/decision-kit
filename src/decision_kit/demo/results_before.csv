@@ -1,0 +1,5 @@
+model,accuracy,f1,precision,recall,latency_ms,params_M,epochs
+baseline-cnn,0.912,0.884,0.890,0.879,41,11.2,30
+resnet-18,0.934,0.909,0.915,0.903,58,11.7,30
+vit-tiny,0.927,0.901,0.905,0.897,73,5.7,30
+mlp-mixer,0.881,0.850,0.861,0.840,35,18.5,30

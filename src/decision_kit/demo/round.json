@@ -1,0 +1,53 @@
+{
+  "title": "Decision kit tour",
+  "project": "demo",
+  "commit": "demo",
+  "blocks": [
+    {
+      "kind": "compare", "title": "Backend: retries in fetch()", "question": "Ok to ship?",
+      "recommend": "A", "why": "A hanging upstream API now costs 15 s, not 5 minutes.",
+      "before": { "file": "client_before.py", "label": "main" },
+      "after": { "file": "client_after.py", "label": "PR head", "marks": [
+        { "line": 14, "text": "Retries are a parameter, default 3 instead of 10" },
+        { "line": 17, "text": "Timeout 30 s → 5 s" },
+        { "line": 21, "tag": "look", "text": "Back-off 1, 2, 4 s – ok for the nightly job?" } ] },
+      "options": [ { "name": "Ship it" }, { "name": "Needs changes" } ]
+    },
+    {
+      "kind": "compare", "title": "Data science: eval results", "question": "Promote the resnet-18 run?",
+      "recommend": "A", "why": "+1.7 points accuracy at the same latency.",
+      "before": { "file": "results_before.csv" },
+      "after": { "file": "results_after.csv", "marks": [
+        { "line": 2, "text": "resnet-18 retrained with mixup, 40 epochs" },
+        { "line": 4, "tag": "critique", "text": "convnext-t is best, but 96 ms is over the 80 ms budget" } ] },
+      "options": [ { "name": "Promote" }, { "name": "Keep run 41" } ]
+    },
+    {
+      "kind": "question", "title": "Data science: schedule", "question": "Which learning-rate schedule for the next run?", "device": "desktop",
+      "recommend": "A", "why": "Lower loss after epoch 20, no plateau.",
+      "visual": { "img": "loss.svg", "marks": [ { "x": 45, "y": 58, "tag": "look", "text": "Step decay plateaus until epoch 30" } ] },
+      "options": [ { "name": "Cosine", "desc": "Smooth decay to 0" }, { "name": "Step decay", "desc": "×0.1 at epoch 30" } ]
+    },
+    {
+      "kind": "info", "title": "Backend: slow query",
+      "body": "<p>This query takes 9 s on production data. An index on <code>events (kind, created_at)</code> brings it to 120 ms.</p>",
+      "visual": { "file": "slow_query.sql", "marks": [ { "line": 8, "tag": "look", "text": "Filter that the new index covers" } ] },
+      "options": [ { "name": "Add the index" }, { "name": "Not now" } ]
+    },
+    {
+      "kind": "compare", "title": "Docs: README install", "question": "Ok to ship?",
+      "recommend": "A", "why": "Matches the new defaults.",
+      "before": { "file": "README_before.md" },
+      "after": { "file": "README_after.md" },
+      "options": [ { "name": "Ship it" }, { "name": "Needs changes" } ]
+    },
+    {
+      "kind": "pick", "title": "Frontend: add a task", "question": "Where does «add task» live?", "device": "phone",
+      "recommend": "B", "why": "Typing starts with one tap, and the list stays visible.",
+      "options": [
+        { "name": "Floating button", "src": "mock-a.html", "marks": [ { "x": 86, "y": 93, "text": "Opens a sheet" } ] },
+        { "name": "Inline field", "src": "mock-b.html", "marks": [ { "x": 40, "y": 8, "text": "Always visible" } ] }
+      ]
+    }
+  ]
+}

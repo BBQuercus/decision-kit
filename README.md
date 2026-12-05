@@ -1,0 +1,113 @@
+# decision-kit
+
+Your coding agent made three UI variants, a refactor, a new eval run and a README rewrite. Now it needs you to look and decide.
+
+`decide` gives the agent one page format for that. The agent builds a **round** – screenshots, HTML mocks, code diffs, data tables, plots, doc changes – with arrows on what changed and a recommendation per block. You go through it on your phone or desktop, pick A–E, add a note where you want and tap **Send**. The agent was waiting for that and goes on – no «I'm done» in chat.
+
+Works with any agent that can run a shell: Claude Code, Codex, Cursor, Aider, your own. Python standard library only, no build step.
+
+<p>
+<img src="docs/code-diff-phone.png" width="250" alt="A code diff block on a phone: unified diff with numbered arrows on changed lines">
+<img src="docs/markdown-redline-phone.png" width="250" alt="A README change on a phone: rendered Markdown with deleted and inserted words">
+</p>
+<img src="docs/table-diff-desktop.png" alt="An eval-results table on desktop: changed cells show the old value struck through, new rows green, removed rows red">
+
+## What it shows
+
+| You want to decide on | The agent puts in the round | You see |
+| --- | --- | --- |
+| UI variants | HTML mocks (`src`) | each mock at true phone/tablet/desktop size, side by side |
+| A UI change | before/after screenshots (`img`) | both shots with numbered arrows on every change |
+| Backend code | two versions of a file (`file`) | a unified diff, arrows on lines, unchanged runs folded |
+| Eval results, data | two CSV/TSV/JSON tables (`file`) | one table: changed cells struck through, new rows green, removed rows red |
+| Plots | PNG/SVG, or a Plotly/Vega HTML page | the plot with arrows; interactive charts stay interactive |
+| Docs, prompts, specs | two Markdown files (`file`) | the rendered page with deleted and inserted words |
+| Anything else | text, a question, options | choices A–E, a recommendation, a note field |
+
+On a phone nothing scrolls sideways: wide tables turn into one card per row, and long lines wrap.
+
+## Quick start
+
+```sh
+uvx --from git+https://github.com/BBQuercus/decision-kit decide demo    # a tour round with every block type
+uvx --from git+https://github.com/BBQuercus/decision-kit decide serve   # then open http://localhost:8799/
+```
+
+For daily use, install it once: `uv tool install git+https://github.com/BBQuercus/decision-kit` (or `pipx install …`). Then it is just `decide`.
+
+## Teach your agent
+
+Add this to your `AGENTS.md`, `CLAUDE.md` or equivalent:
+
+```md
+## Decisions with pictures
+When I must look at something to decide (UI, diffs, tables, plots, doc changes) or a decision has more
+than two parts, make a decision round. Run `decide skill` once to read how, then follow it.
+Send me the URL from `decide check`, then wait for my answer with `decide wait <round>` (in the background if you can).
+```
+
+`decide skill` prints the full guide ([`SKILL.md`](src/decision_kit/SKILL.md)): steps, rules and the `round.json` spec. For Claude Code you can also install it as a skill:
+
+```sh
+mkdir -p ~/.claude/skills/decide && decide skill > ~/.claude/skills/decide/SKILL.md
+```
+
+## How a round works
+
+```
+decide new shop retry-logic --commit $(git rev-parse --short HEAD) --repo .
+# → ~/.decision-kit/rounds/shop/2026-12-04-retry-logic/
+#   the agent copies screenshots, mocks or files there and writes round.json
+decide check ~/.decision-kit/rounds/shop/2026-12-04-retry-logic
+# → ok – http://localhost:8799/r/shop/2026-12-04-retry-logic/
+#   the agent sends you the URL
+decide wait ~/.decision-kit/rounds/shop/2026-12-04-retry-logic
+#   you review (picks and notes save as you go) and tap Send – then it prints:
+# → 1 fetch() retries: B – Needs changes
+#     note: Cap the back-off at 4 s.
+```
+
+Keyboard on desktop: `←`/`→` blocks, `A`–`E` pick, `↑`/`↓` step through arrows, `H` hide arrows, `F` before/after/both. On a phone: swipe between blocks, hold a picture to hide its arrows. A round with «sign-off» in its title preselects the agent's recommendations, so a ship/no-ship review is one tap on «Confirm and send».
+
+## Look at rounds from your phone
+
+`decide serve` listens on `127.0.0.1` only. To reach it from another device, put it behind something you trust and tell `decide` the URL so the links it prints work:
+
+- **Tailscale:** `tailscale serve --bg 8799`, then `DECIDE_URL=https://<machine>.<tailnet>.ts.net/`.
+- **SSH tunnel:** `ssh -L 8799:localhost:8799 <host>` and open `http://localhost:8799/`.
+- **Local network:** `decide serve --host 0.0.0.0` and `DECIDE_URL=http://<lan-ip>:8799/`.
+
+There is no login. Anyone who reaches the server can see every round and pick for you, and `info` bodies and mocks run as trusted HTML. Other websites cannot write to it (cross-site writes are refused), but do not put it on the open internet.
+
+## Configuration
+
+| Variable | Default | |
+| --- | --- | --- |
+| `DECIDE_HOME` | `~/.decision-kit` | rounds live in `$DECIDE_HOME/rounds/<project>/<date>-<slug>/` |
+| `DECIDE_PORT` | `8799` | port for `decide serve` |
+| `DECIDE_URL` | `http://localhost:$DECIDE_PORT/` | the base URL that `check` and `ls` print |
+
+Rounds live outside your repos on purpose: screenshots and data in them never end up in a commit.
+
+## Screenshots from CI
+
+If your CI shoots visual-regression screenshots, `decide shoot` turns a PR's changed states into compare blocks, with arrows placed on the changed regions:
+
+```sh
+decide shoot <round> --pr 42 --repo . --workflow ci.yml --artifact visual-results --baseline-dir e2e/visual/baseline
+```
+
+It expects a GitHub Actions artifact with `<anything>/actual/<state>.png` for every changed state (one PNG per state name) and baselines at `<baseline-dir>/<state>.png` on the base branch. It needs `gh` and `uv` (Pillow runs through uv).
+
+## Development
+
+```sh
+uv run pytest
+uv run ruff check && uv run ruff format --check && uv run vulture
+```
+
+The page is one file, [`web/app.html`](src/decision_kit/web/app.html): no framework, no build.
+
+## License
+
+MIT

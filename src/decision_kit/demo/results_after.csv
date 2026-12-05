@@ -1,0 +1,5 @@
+model,accuracy,f1,precision,recall,latency_ms,params_M,epochs
+baseline-cnn,0.912,0.884,0.890,0.879,41,11.2,30
+resnet-18,0.951,0.931,0.936,0.926,55,11.7,40
+vit-tiny,0.927,0.901,0.905,0.897,73,5.7,30
+convnext-t,0.958,0.940,0.944,0.936,96,28.6,40
