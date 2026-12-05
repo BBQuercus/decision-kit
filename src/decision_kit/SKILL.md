@@ -22,7 +22,7 @@ Use a round when the human must see something to decide: a UI change, a refactor
 5. **Run `decide check <folder>`.** Fix every `error` and every `warn` (a stale file warning means: take the shot again). A passing check also resets Send, so run it again after every change to a round you already sent.
 6. **Send the URL** that `decide check` prints, with one line on what the round holds.
 7. **Wait for Send.** Run `decide wait <folder>`. It blocks until the human taps Send, then prints each block's pick and note. If your harness can run a command in the background and wake you when it exits, do that and end your turn; otherwise run it in the foreground. Never ask the human to tell you they are done. On a timeout (exit 3; your harness may also stop it), run it again. If the human answers in chat first, stop the wait and use their reply.
-8. **Act on the answer.** Start with one line that repeats what you understood. If a chat reply and the page disagree, the chat reply wins. `decide picks <folder>` prints the current picks and notes at any time.
+8. **Act on the answer.** Start with one line that repeats what you understood. If a chat reply and the page disagree, the chat reply wins. `decide wait` prints the answer as it was when the human tapped Send; `decide picks <folder>` prints the latest picks and notes at any time.
 
 `decide serve` must be running for the URL to work. If it is not, start it in the background (`decide serve`), or tell the human to.
 

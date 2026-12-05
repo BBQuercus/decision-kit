@@ -127,14 +127,16 @@ def test_saves_are_per_block_patches_and_only_same_origin(rounds: Path, server: 
     assert post(server + "data/x.json", {}, **{"Sec-Fetch-Site": "same-site"}) == 403
 
 
-def test_send_ends_decide_wait_and_check_resets_it(rounds: Path, server: str, capsys) -> None:
+def test_send_ends_decide_wait_with_what_was_sent(rounds: Path, server: str, capsys) -> None:
     rdir = rounds / "demo" / "tour"
     args = type("A", (), {"dir": rdir, "timeout": 0.5})
     assert post(server + "picks", {"1": "A"}) == 200
     assert cli.cmd_wait(args) == 3  # nothing sent yet
     assert post(server + "done", {}) == 200
+    assert post(server + "picks", {"1": "B"}) == 200  # changed after Send, not sent again
     assert cli.cmd_wait(args) == 0
     assert "1 Backend: retries in fetch(): A – Ship it" in capsys.readouterr().out
+    assert post(server + "done", {}, **{"X-Round-Rev": "0ld"}) == 409  # a tab of an older version of the round
     assert cli.cmd_check(args) == 0  # a new version of the round waits for a new Send
     assert not (rdir / "done.json").exists()
 

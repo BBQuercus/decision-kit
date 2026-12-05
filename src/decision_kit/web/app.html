@@ -183,10 +183,13 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const TAGS = ['changed', 'look', 'critique'], tagOf = m => TAGS.includes(m.tag) ? m.tag : 'changed';
 // A file name from round.json as a URL path: each segment encoded, so spaces, # and ? load the right file.
 const enc = f => String(f).split('/').map(encodeURIComponent).join('/');
-let R, picks = {}, noteText = {}, sentAt = null, cur = 0, focus = 0, view = 0; // view: 0 side by side, 1 after, 2 before (compare blocks)
+let R, REV = '', picks = {}, noteText = {}, sentAt = null, cur = 0, focus = 0, view = 0; // view: 0 side by side, 1 after, 2 before (compare blocks)
 
-Promise.all(['round.json', 'picks', 'notes', 'done'].map(u => fetch(u).then(r => r.json()))).then(([spec, p, nt, dn]) => {
+// REV: the round.json version this tab shows. Every write sends it; after the agent changes the round, an old tab gets 409.
+Promise.all(['round.json', 'picks', 'notes', 'done'].map(u => fetch(u).then(r => { if (u === 'round.json') REV = r.headers.get('X-Round-Rev') || ''; return r.json(); })))
+  .then(([spec, p, nt, dn]) => {
   R = spec; picks = p; noteText = nt; sentAt = dn.at || null; document.title = R.title;
+  R.blocks.forEach(b => { if (b.recommend) b.recommend = String(b.recommend).toUpperCase(); });
   cur = Math.min(+(location.hash.slice(1) || 1) - 1, R.blocks.length); if (!(cur >= 0)) cur = 0;
   render();
 });
@@ -406,7 +409,7 @@ function md(src, mm = {}) {
   const LIST = /^\s*([-*+]|\d+\.)\s+/, START = /^(#{1,6}\s|\s*(```|~~~)|\s*([-*+]|\d+\.)\s|\s*>)/;
   while (i < lines.length) {
     const l = lines[i], start = i + 1; let m;
-    if (!l.trim()) { i++; continue; }
+    if (!l.trim()) { if (mm[start]) out += '<p>' + bad(start, start) + '</p>'; i++; continue; } // a marked line whose text was removed
     if ((m = l.match(/^\s*(```|~~~)/))) {
       const body = []; i++;
       while (i < lines.length && !lines[i].trim().startsWith(m[1])) body.push(lines[i++]);
@@ -571,7 +574,9 @@ function keys(cmp) {
 // overwrite each other only on the same block. A failed patch stays queued and goes out again with the next save.
 // Only the latest save sets the status, so «saved ✓» never shows while a newer change is still queued.
 // «saved ✓» fades out after 1.5 s; an error stays until the next good save. renderNav redraws the pill from saveMsg.
-const queued = { picks: {}, notes: {} }, failed = { picks: false, notes: false }, JSONH = { 'Content-Type': 'application/json' };
+const queued = { picks: {}, notes: {} }, failed = { picks: false, notes: false };
+const hdrs = () => ({ 'Content-Type': 'application/json', 'X-Round-Rev': REV });
+let stale = false; // the server answered 409: the agent changed the round since this tab loaded it
 let saving = Promise.resolve(), saveSeq = 0, saveMsg = { text: '', cls: '' }, saveTimer = 0;
 function showStatus(text, cls) {
   saveMsg = { text, cls }; clearTimeout(saveTimer);
@@ -585,11 +590,15 @@ function save(kind, patch) {
     for (const k of ['picks', 'notes']) {
       const body = queued[k]; if (!Object.keys(body).length) continue;
       queued[k] = {};
-      try { failed[k] = !(await fetch(k, { method: 'POST', headers: JSONH, keepalive: true, body: JSON.stringify(body) })).ok; } catch { failed[k] = true; }
+      const json = JSON.stringify(body); // keepalive (survives closing the tab) has a 64 KiB budget, so only small patches use it
+      try {
+        const r = await fetch(k, { method: 'POST', headers: hdrs(), keepalive: json.length < 60000, body: json });
+        failed[k] = !r.ok; if (r.status === 409) stale = true;
+      } catch { failed[k] = true; }
       if (failed[k]) queued[k] = { ...body, ...queued[k] };
     }
     if (n !== saveSeq) return;
-    if (failed.picks || failed.notes) return showStatus('not saved!', 'show err');
+    if (failed.picks || failed.notes) return showStatus(stale ? 'round changed – reload!' : 'not saved!', 'show err');
     showStatus('saved ✓', 'show'); saveTimer = setTimeout(() => showStatus('saved ✓', ''), 1500);
   });
   return saving;
@@ -599,9 +608,9 @@ function sendRound(confirm) {
   flushNote();
   (confirm ? confirmAll() : save('picks', {})).then(() => {
     if (failed.picks || failed.notes) throw new Error('not saved');
-    return fetch('done', { method: 'POST', headers: JSONH, body: '{}' });
-  }).then(r => { if (!r.ok) throw new Error('not sent'); return fetch('done'); }).then(r => r.json()).then(d => { sentAt = d.at; render(); })
-    .catch(() => showStatus('not sent!', 'show err'));
+    return fetch('done', { method: 'POST', headers: hdrs(), body: '{}' });
+  }).then(r => { if (r.status === 409) stale = true; if (!r.ok) throw new Error('not sent'); return fetch('done'); }).then(r => r.json()).then(d => { sentAt = d.at; render(); })
+    .catch(() => showStatus(stale ? 'round changed – reload!' : 'not sent!', 'show err'));
 }
 // Notes save 600 ms after the last key, and at once on a block switch or when the page goes away.
 let noteTimer = 0; const noteDirty = new Set();

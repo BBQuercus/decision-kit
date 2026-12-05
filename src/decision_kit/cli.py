@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import difflib
+import hashlib
 import json
 import os
 import re
@@ -109,8 +110,19 @@ def write_atomic(path: Path, text: str) -> None:
     Path(tmp).replace(path)
 
 
-def read_json(path: Path) -> dict[str, str]:
-    return json.loads(path.read_text()) if path.exists() else {}
+def read_json(path: Path | None) -> dict[str, Any]:
+    return json.loads(path.read_text()) if path and path.exists() else {}
+
+
+def inside(base: Path, rel: str) -> Path | None:
+    """base/rel if it is a file that resolves inside base (no symlink or .. escapes), else None."""
+    target = (base / rel).resolve()
+    return target if target.is_relative_to(base.resolve()) and target.is_file() else None
+
+
+def round_rev(rdir: Path) -> str:
+    """A short hash of round.json. The page sends it with every write, so a tab of an older version cannot answer."""
+    return hashlib.sha1((rdir / "round.json").read_bytes()).hexdigest()[:12]
 
 
 def url_for(rdir: Path) -> str:
@@ -307,8 +319,13 @@ def cmd_check(a: argparse.Namespace) -> int:
 
 def cmd_picks(a: argparse.Namespace) -> int:
     rdir = Path(a.dir).resolve()
+    print_answer(rdir, read_json(rdir / "picks.json"), read_json(rdir / "notes.json"))
+    return 0
+
+
+def print_answer(rdir: Path, picks: dict[str, str], notes: dict[str, str]) -> None:
+    """One line per block (pick, or – when open), and its note indented below."""
     spec: Round = json.loads((rdir / "round.json").read_text())
-    picks, notes = read_json(rdir / "picks.json"), read_json(rdir / "notes.json")
     for n, b in enumerate(spec["blocks"], 1):
         letter, opts = picks.get(str(n)), b.get("options", [])
         if letter and 0 <= ord(letter) - 65 < len(opts):
@@ -318,22 +335,24 @@ def cmd_picks(a: argparse.Namespace) -> int:
             print(f"{n} {b['title']}: –")
         if notes.get(str(n)):
             print("  note: " + notes[str(n)].strip().replace("\n", "\n        "))
-    return 0
 
 
 def cmd_wait(a: argparse.Namespace) -> int:
-    """Block until the human taps Send on the page (done.json appears), then print the picks and notes."""
+    """Block until the human taps Send on the page (done.json appears), then print the picks and notes as sent."""
     rdir = Path(a.dir).resolve()
     if not (rdir / "round.json").is_file():
         print(f"not a round folder: {rdir}", file=sys.stderr)
         return 2
     end = time.monotonic() + a.timeout if a.timeout else None
     while not (rdir / "done.json").exists():
-        if end and time.monotonic() > end:
+        left = end - time.monotonic() if end else 1
+        if left <= 0:
             print(f"no Send after {a.timeout:g} s – run decide wait again", file=sys.stderr)
             return 3
-        time.sleep(1)
-    return cmd_picks(a)
+        time.sleep(min(1, left))
+    sent = read_json(rdir / "done.json")
+    print_answer(rdir, sent.get("picks", {}), sent.get("notes", {}))
+    return 0
 
 
 def cmd_ls(a: argparse.Namespace) -> int:
@@ -538,12 +557,10 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return rdir, unquote("/".join(parts[4:]))
 
-    def in_round(self, rdir: Path, rel: str) -> Path | None:
-        target = (rdir / rel).resolve()
-        return target if target.is_relative_to(rdir) and target.is_file() else None
-
-    def send(self, code: int, body: bytes, ctype: str) -> None:
+    def send(self, code: int, body: bytes, ctype: str, headers: dict[str, str] | None = None) -> None:
         self.send_response(code)
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")  # never show a stale shot
@@ -567,18 +584,21 @@ class Handler(BaseHTTPRequestHandler):
         rdir, rest = found
         if rest in ("", "index.html"):
             return self.send(200, (WEB / "app.html").read_bytes(), "text/html; charset=utf-8")
+        if rest == "round.json":
+            body = (rdir / "round.json").read_bytes()
+            return self.send(200, body, "application/json", {"X-Round-Rev": round_rev(rdir)})
         if rest in ("picks", "notes", "done"):
-            p = self.in_round(rdir, f"{rest}.json")
+            p = inside(rdir, f"{rest}.json")
             return self.send(200, p.read_bytes() if p else b"{}", "application/json")
         if rest == "diff":
             q = parse_qs(urlsplit(self.path).query)
-            fa, fb = (self.in_round(rdir, q.get(k, [""])[0]) for k in ("a", "b"))
+            fa, fb = (inside(rdir, q.get(k, [""])[0]) for k in ("a", "b"))
             by = q.get("by", ["lines"])[0]
             if not (fa and fb) or by not in ("lines", "words"):
                 return self.send(404, b"diff needs a, b (files in the round) and by=lines|words", "text/plain")
             ops = text_diff(fa.read_text(errors="replace"), fb.read_text(errors="replace"), by)  # type: ignore[arg-type]
             return self.send(200, json.dumps(ops).encode(), "application/json")
-        target = self.in_round(rdir, rest)
+        target = inside(rdir, rest)
         if not target:
             return self.send(404, b"not found", "text/plain")
         ctype = ctype_of(target)
@@ -629,9 +649,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, b"not found", "text/plain")
             if not self.headers.get("Content-Type", "").startswith("application/json"):
                 raise ValueError("send Content-Type: application/json")
+            if self.headers.get("X-Round-Rev") not in (None, "", round_rev(rdir)):
+                return self.send(HTTPStatus.CONFLICT, b"the round changed - reload the page", "text/plain")
             patch = self.read_body(256_000)
-            if rest == "done":  # the Send button: `decide wait` returns
-                write_atomic(rdir / "done.json", json.dumps({"at": dt.datetime.now().isoformat(timespec="seconds")}))
+            if (
+                rest == "done"
+            ):  # the Send button: `decide wait` returns with this snapshot, later autosaves do not count
+                with SAVE_LOCK:
+                    sent = {
+                        "at": dt.datetime.now().isoformat(timespec="seconds"),
+                        "picks": read_json(inside(rdir, "picks.json")),
+                        "notes": read_json(inside(rdir, "notes.json")),
+                    }
+                    write_atomic(rdir / "done.json", json.dumps(sent, indent=1, ensure_ascii=False) + "\n")
                 return self.send(200, b"sent", "text/plain")
             ok = PATCH_VALUE[rest]
             if not (
@@ -646,7 +676,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(HTTPStatus.BAD_REQUEST, str(e).encode(), "text/plain")
         # A patch touches only its blocks, so two open tabs overwrite each other only on the same block.
         with SAVE_LOCK:
-            merged = {**read_json(rdir / f"{rest}.json"), **patch}
+            merged = {**read_json(inside(rdir, f"{rest}.json")), **patch}
             merged = {k: v for k, v in sorted(merged.items(), key=lambda kv: int(kv[0])) if v and v.strip()}
             write_atomic(rdir / f"{rest}.json", json.dumps(merged, indent=1, ensure_ascii=False) + "\n")
         self.send(200, b"saved", "text/plain")
@@ -663,13 +693,14 @@ def index_html() -> str:
     from html import escape
 
     rows = []
-    for spec_path in sorted(ROUNDS.glob("*/*/round.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:60]:
+    found = (inside(ROUNDS, p.relative_to(ROUNDS).as_posix()) for p in ROUNDS.glob("*/*/round.json"))
+    for spec_path in sorted(filter(None, found), key=lambda p: p.stat().st_mtime, reverse=True)[:60]:
         d = spec_path.parent
         try:
             spec: Round = json.loads(spec_path.read_text())
         except ValueError:
             continue
-        picked = len(read_json(d / "picks.json"))
+        picked = len(read_json(inside(d, "picks.json")))
         decidable = sum(1 for b in spec.get("blocks", []) if b.get("options"))
         when = dt.datetime.fromtimestamp(spec_path.stat().st_mtime)
         sent = " · sent" if (d / "done.json").exists() else ""
