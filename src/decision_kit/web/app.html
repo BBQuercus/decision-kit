@@ -165,6 +165,9 @@ table.tbl { border-collapse: collapse; width: 100%; font: 13px ui-monospace, "SF
 .tbl td.g { width: 1%; white-space: nowrap; }
 .tbl td.ch { background: var(--add); } .tbl td.ch s { color: var(--muted); font-size: 11px; margin-right: 4px; }
 .tbl tr.new td { background: var(--add); } .tbl tr.gone td { background: var(--del); color: var(--del-ink); text-decoration: line-through; }
+/* A table inside Markdown holds prose: body font, readable headers. */
+.md table.mdt { margin: 10px 0; font: 14px/1.4 system-ui, sans-serif; }
+.md .mdt th { font: 600 13px system-ui, sans-serif; text-transform: none; }
 /* Narrow screens: every row becomes a small card of «column  value» lines, so wide tables never clip. */
 @media (max-width: 700px) {
   table.tbl, .tbl tbody, .tbl tr, .tbl td { display: block; }
@@ -173,6 +176,10 @@ table.tbl { border-collapse: collapse; width: 100%; font: 13px ui-monospace, "SF
   .tbl td { border: 0; padding: 2px 8px; display: flex; gap: 12px; justify-content: space-between; text-align: right; }
   .tbl td::before { content: attr(data-l); font: 600 11px ui-monospace, monospace; color: var(--muted); text-transform: uppercase; text-align: left; }
   .tbl td.g { width: auto; justify-content: flex-start; } .tbl td.g::before { content: none; } .tbl td.g:empty { display: none; }
+  /* Prose cells read left to right, with the column name above the value. */
+  .md .mdt td { display: block; text-align: left; padding: 3px 8px; }
+  .md .mdt td::before { display: block; }
+  .md .mdt:not(:has(tbody tr)) :is(thead, tr, th) { display: block; }
 }
 </style></head>
 <body>
@@ -404,7 +411,24 @@ function redline(ops, mb = {}, ma = {}) {
   return { src: s, mm };
 }
 
-// A small Markdown renderer: headings, paragraphs, lists, quotes, fenced code, rules; inline code, bold, italic, links.
+// A GFM pipe-table row → its cells. Outer pipes are optional; `\|` is a literal pipe.
+const mdCells = l => l.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1').split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
+const MD_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const MD_HR = /^\s*([-*_])\s*\1\s*\1[\s*_-]*$/;
+// Does this line open a block (heading, fence, list item, quote, rule)? Redline sentinels do not count.
+const mdBlock = l => { const p = l.replace(/[\u0001-\u0004]/g, ''); return /^(#{1,6}\s|\s*(```|~~~)|\s*([-*+]|\d+\.)\s|\s*>)/.test(p) || MD_HR.test(p); };
+// Does a pipe table start at line i? Returns the index after its last row, or 0. GFM rules: the header or the separator
+// holds a pipe, and the separator has as many cells as the header; rows run to a blank line or another block. A table that holds redline marks renders as a
+// paragraph instead, because a change can cross a cell boundary.
+function mdTable(lines, i) {
+  const h = lines[i], s = lines[i + 1] || '';
+  if (!(h + s).includes('|') || mdBlock(h) || !MD_SEP.test(s) || mdCells(h).length !== mdCells(s).length) return 0;
+  let e = i + 2;
+  while (e < lines.length && lines[e].trim() && !mdBlock(lines[e])) e++;
+  return lines.slice(i, e).some(x => /[\u0001-\u0004]/.test(x)) ? 0 : e;
+}
+
+// A small Markdown renderer: headings, paragraphs, lists, quotes, fenced code, rules, pipe tables; inline code, bold, italic, links.
 // `mm` puts a mark's badge at the start of the block that holds its line.
 function md(src, mm = {}) {
   const lines = src.replace(/\r/g, '').split('\n'); let out = '', i = 0;
@@ -417,7 +441,7 @@ function md(src, mm = {}) {
       return '<a href="' + (/^(https?:|#|\/|\.)/.test(nu) ? nu : '#') + '" target="_blank" rel="noopener">' + t + '</a>' +
         (nu !== ou ? ' <small>(link <del>' + ou + '</del> → <ins>' + nu + '</ins>)</small>' : '');
     })).join('');
-  const LIST = /^\s*([-*+]|\d+\.)\s+/, START = /^(#{1,6}\s|\s*(```|~~~)|\s*([-*+]|\d+\.)\s|\s*>)/;
+  const LIST = /^\s*([-*+]|\d+\.)\s+/;
   while (i < lines.length) {
     const l = lines[i], start = i + 1; let m;
     if (!l.trim()) { if (mm[start]) out += '<p>' + bad(start, start) + '</p>'; i++; continue; } // a marked line whose text was removed
@@ -427,17 +451,34 @@ function md(src, mm = {}) {
       i++; out += '<pre>' + bad(start, i) + '<code>' + esc(body.join('\n')) + '</code></pre>';
     } else if ((m = l.match(/^(#{1,6})\s+(.*)$/))) {
       out += '<h' + m[1].length + '>' + bad(start, start) + inl(m[2]) + '</h' + m[1].length + '>'; i++;
-    } else if (/^\s*([-*_])\s*\1\s*\1[\s*_-]*$/.test(l)) {
-      out += '<hr>'; i++;
+    } else if (MD_HR.test(l)) {
+      const b = bad(start, start); out += (b ? '<p>' + b + '</p>' : '') + '<hr>'; i++;
     } else if (LIST.test(l)) {
       const tag = /^\s*\d/.test(l) ? 'ol' : 'ul'; let items = '';
-      while (i < lines.length && LIST.test(lines[i])) { items += '<li>' + bad(i + 1, i + 1) + inl(lines[i].replace(LIST, '')) + '</li>'; i++; }
+      while (i < lines.length && LIST.test(lines[i]) && !MD_HR.test(lines[i])) {
+        // An indented line that starts no new block continues the item (a wrapped bullet).
+        const first = i + 1; let t = lines[i++].replace(LIST, '');
+        while (i < lines.length && /^\s+\S/.test(lines[i].replace(/[\u0001-\u0004]/g, '')) && !mdBlock(lines[i])) t += '\n' + lines[i++].trim();
+        items += '<li>' + bad(first, i) + inl(t) + '</li>';
+      }
       out += '<' + tag + '>' + items + '</' + tag + '>';
+    } else if ((m = mdTable(lines, i))) {
+      // Pipe table: reuses the .tbl layout, so on a phone each row becomes a card of «column  value» lines.
+      // The header's marks move into the first row, because a phone hides the header (unless the table has no rows).
+      const cols = mdCells(l), label = c => { const d = document.createElement('div'); d.innerHTML = inl(c); return d.textContent; };
+      let head = bad(start, start + 1), body = ''; i += 2;
+      while (i < m) {
+        const r = mdCells(lines[i]); i++;
+        body += '<tr>' + cols.map((c, j) => td(label(c), (j ? '' : head + bad(i, i)) + inl(r[j] ?? ''), isNum(r[j]) ? 'num' : '')).join('') + '</tr>';
+        head = '';
+      }
+      out += '<table class="tbl mdt"><thead><tr>' + cols.map((c, j) => '<th>' + (j ? '' : head) + inl(c) + '</th>').join('') +
+        '</tr></thead><tbody>' + body + '</tbody></table>';
     } else if (/^\s*>/.test(l)) {
       const body = []; while (i < lines.length && /^\s*>/.test(lines[i])) body.push(lines[i++].replace(/^\s*>\s?/, ''));
       out += '<blockquote>' + bad(start, i) + inl(body.join(' ')) + '</blockquote>';
     } else {
-      const body = [lines[i++]]; while (i < lines.length && lines[i].trim() && !START.test(lines[i])) body.push(lines[i++]);
+      const body = [lines[i++]]; while (i < lines.length && lines[i].trim() && !mdBlock(lines[i])) body.push(lines[i++]);
       out += '<p>' + bad(start, i) + inl(body.join('\n')) + '</p>';
     }
   }
