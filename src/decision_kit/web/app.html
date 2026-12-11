@@ -165,6 +165,9 @@ table.tbl { border-collapse: collapse; width: 100%; font: 13px ui-monospace, "SF
 .tbl td.g { width: 1%; white-space: nowrap; }
 .tbl td.ch { background: var(--add); } .tbl td.ch s { color: var(--muted); font-size: 11px; margin-right: 4px; }
 .tbl tr.new td { background: var(--add); } .tbl tr.gone td { background: var(--del); color: var(--del-ink); text-decoration: line-through; }
+/* A table inside Markdown holds prose: body font, readable headers. */
+.md table.mdt { margin: 10px 0; font: 14px/1.4 system-ui, sans-serif; }
+.md .mdt th { font: 600 13px system-ui, sans-serif; text-transform: none; }
 /* Narrow screens: every row becomes a small card of «column  value» lines, so wide tables never clip. */
 @media (max-width: 700px) {
   table.tbl, .tbl tbody, .tbl tr, .tbl td { display: block; }
@@ -173,6 +176,9 @@ table.tbl { border-collapse: collapse; width: 100%; font: 13px ui-monospace, "SF
   .tbl td { border: 0; padding: 2px 8px; display: flex; gap: 12px; justify-content: space-between; text-align: right; }
   .tbl td::before { content: attr(data-l); font: 600 11px ui-monospace, monospace; color: var(--muted); text-transform: uppercase; text-align: left; }
   .tbl td.g { width: auto; justify-content: flex-start; } .tbl td.g::before { content: none; } .tbl td.g:empty { display: none; }
+  /* Prose cells read left to right, with the column name above the value. */
+  .md .mdt td { display: block; text-align: left; padding: 3px 8px; }
+  .md .mdt td::before { display: block; }
 }
 </style></head>
 <body>
@@ -404,7 +410,11 @@ function redline(ops, mb = {}, ma = {}) {
   return { src: s, mm };
 }
 
-// A small Markdown renderer: headings, paragraphs, lists, quotes, fenced code, rules; inline code, bold, italic, links.
+// A GFM pipe-table row → its cells. Outer pipes are optional; `\|` is a literal pipe.
+const mdCells = l => l.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1').split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
+const MD_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+// A small Markdown renderer: headings, paragraphs, lists, quotes, fenced code, rules, pipe tables; inline code, bold, italic, links.
 // `mm` puts a mark's badge at the start of the block that holds its line.
 function md(src, mm = {}) {
   const lines = src.replace(/\r/g, '').split('\n'); let out = '', i = 0;
@@ -433,6 +443,16 @@ function md(src, mm = {}) {
       const tag = /^\s*\d/.test(l) ? 'ol' : 'ul'; let items = '';
       while (i < lines.length && LIST.test(lines[i])) { items += '<li>' + bad(i + 1, i + 1) + inl(lines[i].replace(LIST, '')) + '</li>'; i++; }
       out += '<' + tag + '>' + items + '</' + tag + '>';
+    } else if (l.includes('|') && MD_SEP.test(lines[i + 1] || '') && lines[i + 1].includes('-')) {
+      // Pipe table: reuses the .tbl layout, so on a phone each row becomes a card of «column  value» lines.
+      const cols = mdCells(l), label = c => c.replace(/[`*_]/g, '');
+      let body = ''; i += 2;
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+        const r = mdCells(lines[i]); i++;
+        body += '<tr>' + cols.map((c, j) => td(label(c), (j ? '' : bad(i, i)) + inl(r[j] ?? ''), isNum(r[j]) ? 'num' : '')).join('') + '</tr>';
+      }
+      out += '<table class="tbl mdt"><thead><tr>' + cols.map((c, j) => '<th>' + (j ? '' : bad(start, start + 1)) + inl(c) + '</th>').join('') +
+        '</tr></thead><tbody>' + body + '</tbody></table>';
     } else if (/^\s*>/.test(l)) {
       const body = []; while (i < lines.length && /^\s*>/.test(lines[i])) body.push(lines[i++].replace(/^\s*>\s?/, ''));
       out += '<blockquote>' + bad(start, i) + inl(body.join(' ')) + '</blockquote>';
