@@ -179,7 +179,7 @@ table.tbl { border-collapse: collapse; width: 100%; font: 13px ui-monospace, "SF
   /* Prose cells read left to right, with the column name above the value. */
   .md .mdt td { display: block; text-align: left; padding: 3px 8px; }
   .md .mdt td::before { display: block; }
-  .md .mdt:not(:has(tbody tr)) thead { display: block; }
+  .md .mdt:not(:has(tbody tr)) :is(thead, tr, th) { display: block; }
 }
 </style></head>
 <body>
@@ -414,15 +414,17 @@ function redline(ops, mb = {}, ma = {}) {
 // A GFM pipe-table row → its cells. Outer pipes are optional; `\|` is a literal pipe.
 const mdCells = l => l.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1').split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
 const MD_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
-const MD_BLOCK = /^(#{1,6}\s|\s*(```|~~~)|\s*([-*+]|\d+\.)\s|\s*>)/;
+const MD_HR = /^\s*([-*_])\s*\1\s*\1[\s*_-]*$/;
+// Does this line open a block (heading, fence, list item, quote, rule)? Redline sentinels do not count.
+const mdBlock = l => { const p = l.replace(/[\u0001-\u0004]/g, ''); return /^(#{1,6}\s|\s*(```|~~~)|\s*([-*+]|\d+\.)\s|\s*>)/.test(p) || MD_HR.test(p); };
 // Does a pipe table start at line i? Returns the index after its last row, or 0. GFM rules: the separator has as many
 // cells as the header; rows run to a blank line or another block. A table that holds redline marks renders as a
 // paragraph instead, because a change can cross a cell boundary.
 function mdTable(lines, i) {
   const h = lines[i], s = lines[i + 1] || '';
-  if (!h.includes('|') || !MD_SEP.test(s) || mdCells(h).length !== mdCells(s).length) return 0;
+  if (!h.includes('|') || mdBlock(h) || !MD_SEP.test(s) || mdCells(h).length !== mdCells(s).length) return 0;
   let e = i + 2;
-  while (e < lines.length && lines[e].trim() && !MD_BLOCK.test(lines[e])) e++;
+  while (e < lines.length && lines[e].trim() && !mdBlock(lines[e])) e++;
   return lines.slice(i, e).some(x => /[\u0001-\u0004]/.test(x)) ? 0 : e;
 }
 
@@ -439,7 +441,7 @@ function md(src, mm = {}) {
       return '<a href="' + (/^(https?:|#|\/|\.)/.test(nu) ? nu : '#') + '" target="_blank" rel="noopener">' + t + '</a>' +
         (nu !== ou ? ' <small>(link <del>' + ou + '</del> → <ins>' + nu + '</ins>)</small>' : '');
     })).join('');
-  const LIST = /^\s*([-*+]|\d+\.)\s+/, START = MD_BLOCK;
+  const LIST = /^\s*([-*+]|\d+\.)\s+/;
   while (i < lines.length) {
     const l = lines[i], start = i + 1; let m;
     if (!l.trim()) { if (mm[start]) out += '<p>' + bad(start, start) + '</p>'; i++; continue; } // a marked line whose text was removed
@@ -449,14 +451,14 @@ function md(src, mm = {}) {
       i++; out += '<pre>' + bad(start, i) + '<code>' + esc(body.join('\n')) + '</code></pre>';
     } else if ((m = l.match(/^(#{1,6})\s+(.*)$/))) {
       out += '<h' + m[1].length + '>' + bad(start, start) + inl(m[2]) + '</h' + m[1].length + '>'; i++;
-    } else if (/^\s*([-*_])\s*\1\s*\1[\s*_-]*$/.test(l)) {
+    } else if (MD_HR.test(l)) {
       out += '<hr>'; i++;
     } else if (LIST.test(l)) {
       const tag = /^\s*\d/.test(l) ? 'ol' : 'ul'; let items = '';
       while (i < lines.length && LIST.test(lines[i])) {
         // An indented line that starts no new block continues the item (a wrapped bullet).
         const first = i + 1; let t = lines[i++].replace(LIST, '');
-        while (i < lines.length && /^\s+\S/.test(lines[i]) && !START.test(lines[i])) t += '\n' + lines[i++].trim();
+        while (i < lines.length && /^\s+\S/.test(lines[i].replace(/[\u0001-\u0004]/g, '')) && !mdBlock(lines[i])) t += '\n' + lines[i++].trim();
         items += '<li>' + bad(first, i) + inl(t) + '</li>';
       }
       out += '<' + tag + '>' + items + '</' + tag + '>';
@@ -476,7 +478,7 @@ function md(src, mm = {}) {
       const body = []; while (i < lines.length && /^\s*>/.test(lines[i])) body.push(lines[i++].replace(/^\s*>\s?/, ''));
       out += '<blockquote>' + bad(start, i) + inl(body.join(' ')) + '</blockquote>';
     } else {
-      const body = [lines[i++]]; while (i < lines.length && lines[i].trim() && !START.test(lines[i])) body.push(lines[i++]);
+      const body = [lines[i++]]; while (i < lines.length && lines[i].trim() && !mdBlock(lines[i])) body.push(lines[i++]);
       out += '<p>' + bad(start, i) + inl(body.join('\n')) + '</p>';
     }
   }
