@@ -417,12 +417,12 @@ const MD_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const MD_HR = /^\s*([-*_])\s*\1\s*\1[\s*_-]*$/;
 // Does this line open a block (heading, fence, list item, quote, rule)? Redline sentinels do not count.
 const mdBlock = l => { const p = l.replace(/[\u0001-\u0004]/g, ''); return /^(#{1,6}\s|\s*(```|~~~)|\s*([-*+]|\d+\.)\s|\s*>)/.test(p) || MD_HR.test(p); };
-// Does a pipe table start at line i? Returns the index after its last row, or 0. GFM rules: the separator has as many
-// cells as the header; rows run to a blank line or another block. A table that holds redline marks renders as a
+// Does a pipe table start at line i? Returns the index after its last row, or 0. GFM rules: the header or the separator
+// holds a pipe, and the separator has as many cells as the header; rows run to a blank line or another block. A table that holds redline marks renders as a
 // paragraph instead, because a change can cross a cell boundary.
 function mdTable(lines, i) {
   const h = lines[i], s = lines[i + 1] || '';
-  if (!h.includes('|') || mdBlock(h) || !MD_SEP.test(s) || mdCells(h).length !== mdCells(s).length) return 0;
+  if (!(h + s).includes('|') || mdBlock(h) || !MD_SEP.test(s) || mdCells(h).length !== mdCells(s).length) return 0;
   let e = i + 2;
   while (e < lines.length && lines[e].trim() && !mdBlock(lines[e])) e++;
   return lines.slice(i, e).some(x => /[\u0001-\u0004]/.test(x)) ? 0 : e;
@@ -452,10 +452,10 @@ function md(src, mm = {}) {
     } else if ((m = l.match(/^(#{1,6})\s+(.*)$/))) {
       out += '<h' + m[1].length + '>' + bad(start, start) + inl(m[2]) + '</h' + m[1].length + '>'; i++;
     } else if (MD_HR.test(l)) {
-      out += '<hr>'; i++;
+      const b = bad(start, start); out += (b ? '<p>' + b + '</p>' : '') + '<hr>'; i++;
     } else if (LIST.test(l)) {
       const tag = /^\s*\d/.test(l) ? 'ol' : 'ul'; let items = '';
-      while (i < lines.length && LIST.test(lines[i])) {
+      while (i < lines.length && LIST.test(lines[i]) && !MD_HR.test(lines[i])) {
         // An indented line that starts no new block continues the item (a wrapped bullet).
         const first = i + 1; let t = lines[i++].replace(LIST, '');
         while (i < lines.length && /^\s+\S/.test(lines[i].replace(/[\u0001-\u0004]/g, '')) && !mdBlock(lines[i])) t += '\n' + lines[i++].trim();
