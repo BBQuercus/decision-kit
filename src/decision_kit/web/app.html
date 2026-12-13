@@ -235,11 +235,11 @@ table.tbl { border-collapse: collapse; width: 100%; font: 13px ui-monospace, "SF
 </style></head>
 <body>
 <nav id="nav"><div class="bar">
-  <button class="home" aria-label="Feed" onclick="go(0)"><img src="../../../assets/icon-192.png" alt=""><span>Feed</span></button>
+  <button disabled class="home" aria-label="Feed" onclick="go(0)"><img src="../../../assets/icon-192.png" alt=""><span>Feed</span></button>
   <strong></strong><span id="progress"></span>
-  <button id="next" onclick="nextOpen()">Next open →</button>
-  <button class="help" onclick="showHelp()">Shortcuts <kbd>?</kbd></button>
-  <button class="review" onclick="showReview()">Review</button>
+  <button disabled id="next" onclick="nextOpen()">Next open →</button>
+  <button disabled class="help" onclick="showHelp()">Shortcuts <kbd>?</kbd></button>
+  <button disabled class="review" onclick="showReview()">Review</button>
 </div><span id="saved" class="saved" role="status"></span></nav>
 <dialog id="viewer" aria-label="Full image"></dialog>
 <dialog id="review" aria-label="Review picks and notes">
@@ -319,6 +319,8 @@ Promise.all(['round.json', 'picks', 'notes', 'done'].map(async url => {
   document.getElementById('m').innerHTML = blocks.join('') + '<div class="last">' + last +
     '<footer><button class="confirm" onclick="showReview()">Review and send</button></footer></div>';
   articles = [...document.querySelectorAll('main > article, main > .last > article')];
+  document.querySelectorAll('.bar button').forEach(button => { button.disabled = false; });
+  document.querySelector('.bar .home').disabled = !articles.length;
   articles.forEach(a => {
     const cmp = a.querySelector('.cmp');
     if (cmp) switchSide(1, cmp);
@@ -868,11 +870,15 @@ function renderReview() {
 }
 
 // The footer and help panel describe the shortcuts available in the active view.
-function shortcuts() {
+function shortcuts(includeJump = false) {
   if (review.open) return [['Esc', 'Close review']];
   const i = viewer.open ? +viewer.dataset.i : cur, b = R.blocks[i];
   const keys = [];
-  if (!viewer.open) keys.push(['← →', 'Blocks'], ['1–9', 'Jump']);
+  if (!viewer.open && articles.length) {
+    keys.push(['← →', 'Blocks']);
+    const last = Math.min(9, articles.length);
+    if (includeJump) keys.push([last === 1 ? '1' : '1–' + last, 'Jump']);
+  }
   if (b?.options?.length) keys.push([b.options.length === 1 ? 'A' : 'A–' + L(b.options.length - 1), 'Pick']);
   if (b && blockMarks(b).length) {
     if (!viewer.open || b.kind === 'compare') keys.push(['↑ ↓', 'Step marks']);
@@ -886,16 +892,17 @@ function shortcuts() {
 function updateKeys() {
   const bar = viewer.open ? viewer.querySelector('.keys') : document.getElementById('keys');
   const i = viewer.open ? +viewer.dataset.i : cur;
-  bar.innerHTML = '<b>Block ' + (i + 1) + '</b>' +
-    shortcuts().filter(([key]) => key !== '1–9').map(([key, label]) =>
+  bar.innerHTML = (articles.length ? '<b>Block ' + (i + 1) + '</b>' : '') +
+    shortcuts().map(([key, label]) =>
       '<span><kbd>' + key + '</kbd> ' + label + '</span>').join('') +
     '<button onclick="showHelp()"><kbd>?</kbd> All keys</button>';
 }
 
 function showHelp() {
+  if (!R) return;
   const i = viewer.open ? +viewer.dataset.i : cur;
-  help.querySelector('.pane').innerHTML = (review.open ? '' : '<p>Block ' + (i + 1) + ' · ' + esc(R.blocks[i]?.title) + '</p>') +
-    shortcuts().map(([key, label]) => '<p>' + (key === 'F' ? 'After, before, return to feed' : label) +
+  help.querySelector('.pane').innerHTML = (review.open || !articles.length ? '' : '<p>Block ' + (i + 1) + ' · ' + esc(R.blocks[i].title) + '</p>') +
+    shortcuts(true).map(([key, label]) => '<p>' + (key === 'F' ? 'After, before, return to feed' : label) +
       '<kbd>' + key + '</kbd></p>').join('') + '<p>Close shortcuts <kbd>Esc</kbd></p>';
   help.showModal();
   placeStatus();
@@ -1057,12 +1064,13 @@ function focusMark(mark) {
 }
 
 addEventListener('keydown', e => {
-  if (!R || !articles.length || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('textarea, input, select')) return;
+  if (!R || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('textarea, input, select')) return;
   if (help.open || e.isComposing) return;
   const i = viewer.open ? +viewer.dataset.i : cur, b = R.blocks[i], k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (k === '?') { e.preventDefault(); showHelp(); return; }
   if ((k === 'Enter' || k === ' ') && e.target.closest('button, a, summary')) return;
   if (review.open) return;
+  if (!articles.length && k !== '0' && k !== 'r') return;
   if (k === 'h' || k === ' ') {
     if (!(viewer.open ? viewer : articles[i]).querySelector('.vis')) return;
     document.body.classList.toggle('nomarks');
@@ -1078,7 +1086,7 @@ addEventListener('keydown', e => {
   } else if (viewer.open) return;
   else if (k === 'ArrowRight' || k === 'Enter') go(cur + 1);
   else if (k === 'ArrowLeft') go(cur - 1);
-  else if (/^[1-9]$/.test(k)) go(+k - 1);
+  else if (/^[1-9]$/.test(k) && +k <= articles.length) go(+k - 1);
   else if (k === '0' || k === 'r') showReview();
   else return;
   e.preventDefault();
