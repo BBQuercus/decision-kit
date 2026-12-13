@@ -764,7 +764,8 @@ def index_html() -> str:
             spec: Round = json.loads(spec_path.read_text())
         except ValueError:
             continue
-        picked = len(read_json(inside(d, "picks.json")))
+        picks = read_json(inside(d, "picks.json"))
+        picked = len(picks) - len(changed_picks(d, spec, picks))
         decidable = sum(1 for b in spec.get("blocks", []) if b.get("options"))
         when = dt.datetime.fromtimestamp(spec_path.stat().st_mtime)
         done = read_json(inside(d, "done.json"))

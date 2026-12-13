@@ -153,6 +153,7 @@ def test_changed_commits_follow_individual_picks(rounds: Path, server: str, caps
     rev = urllib.request.urlopen(server + "round.json").headers["X-Round-Rev"]
     assert post(server + "done", {}, **{"X-Round-Rev": rev}) == 409
     assert not (rdir / "done.json").exists()
+    assert "1/6 picked" in cli.index_html()
     cli.cmd_picks(type("A", (), {"dir": rdir}))
     assert "1 Backend: retries in fetch(): –\n  note: Review the timeout.\n" in capsys.readouterr().out
     with urllib.request.urlopen(server + "picks") as response:

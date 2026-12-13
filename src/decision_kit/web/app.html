@@ -134,6 +134,7 @@ dialog[open] { display: flex; flex-direction: column; }
 #viewer { height: 100dvh; }
 #viewer .pane { flex: 1; padding: env(safe-area-inset-top) 0 0; display: grid; }
 #viewer .fig { grid-area: 1 / 1; align-self: center; width: 100%; }
+#viewer .fig.inactive { visibility: hidden; height: 0; overflow: hidden; }
 #viewer .phone .fig { max-width: 480px; justify-self: center; }
 #viewer .choices { margin: 0 0 8px; max-height: 32dvh; overflow: auto; }
 #viewer .stamp { position: absolute; top: max(env(safe-area-inset-top),6px); right: 10px; background: var(--bg); }
@@ -280,7 +281,7 @@ Promise.all(['round.json', 'picks', 'notes', 'done'].map(async url => {
   const reload = location.hash === resume.hash && performance.getEntriesByType('navigation')[0]?.type === 'reload';
   const linked = Number.isInteger(link) && link >= 0 && !reload;
   ready = articles.map(a => Promise.all([fillTexts(a),
-    ...Array.from(a.querySelectorAll('img:not([data-crop])'), img => img.decode().catch(() => {}))]));
+    ...Array.from(a.querySelectorAll('img:not([data-crop], [loading="lazy"])'), img => img.decode().catch(() => {}))]));
   addEventListener('scroll', track, { passive: true });
   addEventListener('pagehide', remember);
   if (linked) go(link, false);
@@ -308,20 +309,20 @@ function blockMarks(b) {
 const VIS = {}; // visual element id -> { v, first }: which spec visual it shows and its first mark number
 // Media in the feed and in the full-screen viewer share the same mark numbering.
 function visual(v, device, firstMark, caption, open = '', crop = null) {
-  const id = 'v' + Math.random().toString(36).slice(2);
-  VIS[id] = { v, first: firstMark };
   const stamp = v.commit ? '<span class="stamp">' + esc(v.commit) + '</span>' : '';
   const cap = caption || (open && stamp) ? '<figcaption class="side">' + esc(caption) + stamp +
     (open ? '<button onclick="' + open + '">Full image ↗</button>' : '') + '</figcaption>' : '';
   const start = '<figure class="fig">' + cap;
-  if (v.file) return start + '<div class="txt" id="' + id + '"><div class="meta">Loading ' + esc(v.file) + '…</div></div></figure>';
   const src = esc(enc(v.img || v.src));
   const label = esc(caption || v.label || v.name || 'Image');
   if (v.img && crop !== null) {
     return start + '<button class="shot" aria-label="Full image – ' + label + '" onclick="' + open + '">' +
-      '<img src="' + src + '" alt="' + label + '" data-crop="' + Number(crop) + '" onload="sizeImage(this)"></button></figure>';
+      '<img src="' + src + '" alt="' + label + '" data-crop="' + Number(crop.x) + ',' + Number(crop.y) + '" onload="sizeImage(this)"></button></figure>';
   }
-  const media = v.img ? '<img src="' + src + '" alt="' + label + '" onload="sizeImage(this)">'
+  const id = 'v' + Math.random().toString(36).slice(2);
+  VIS[id] = { v, first: firstMark };
+  if (v.file) return start + '<div class="txt" id="' + id + '"><div class="meta">Loading ' + esc(v.file) + '…</div></div></figure>';
+  const media = v.img ? '<img src="' + src + '" alt="' + label + '" onload="sizeImage(this); centerMark(this)">'
     : '<div class="frame" data-src="' + src + '" data-device="' + device + '"></div>';
   const button = open && (v.img || v.name);
   return start + '<div class="vis" id="' + id + '">' +
@@ -331,10 +332,12 @@ function visual(v, device, firstMark, caption, open = '', crop = null) {
 
 function sizeImage(img) {
   if (img.hasAttribute('data-crop')) {
-    // Center the target, clamping at the edges so a footer never loses its bottom row.
-    const h = img.clientWidth * img.naturalHeight / img.naturalWidth;
-    const offset = h * Number(img.dataset.crop) / 100 - img.clientHeight / 2;
-    img.style.objectPosition = '50% ' + -Math.max(0, Math.min(offset, h - img.clientHeight)) + 'px';
+    // object-fit: cover can crop either axis. Keep the target inside the visible area.
+    const [x, y] = img.dataset.crop.split(',').map(Number);
+    const scale = Math.max(img.clientWidth / img.naturalWidth, img.clientHeight / img.naturalHeight);
+    const offset = (p, size, box) => -Math.max(0, Math.min(size * p / 100 - box / 2, size - box)) + 'px';
+    img.style.objectPosition = offset(x, img.naturalWidth * scale, img.clientWidth) + ' ' +
+      offset(y, img.naturalHeight * scale, img.clientHeight);
     return;
   }
   const el = img.closest('.vis');
@@ -688,7 +691,7 @@ function block(b, i) {
       body = '<div class="txt" id="' + id + '"><div class="meta">Loading diff…</div></div>';
     } else {
       // Align both crops on the same change. Unmarked phone shots default to the footer.
-      const crop = b.after.marks?.[0]?.y ?? b.before.marks?.[0]?.y ?? (dev === 'phone' ? 100 : 50);
+      const crop = b.after.marks?.[0] ?? b.before.marks?.[0] ?? { x: 50, y: dev === 'phone' ? 100 : 50 };
       body = '<div class="cmp' + fit + (b.before.src || b.after.src ? gut : '') + '">' +
         visual(b.before, dev, 1, b.before.label || 'Before', open(0), crop) +
         visual(b.after, dev, afterFirst, b.after.label || 'After', open(1), crop) + '</div>';
@@ -756,11 +759,13 @@ function openImage(i, j) {
 }
 
 function switchSide(side) {
+  const pane = viewer.querySelector('.pane'), top = pane.scrollTop;
   viewer.querySelectorAll('.fig').forEach((el, j) => {
-    el.style.visibility = j === side ? 'visible' : 'hidden';
+    el.classList.toggle('inactive', j !== side);
     const stamp = el.nextElementSibling;
     if (stamp?.classList.contains('stamp')) stamp.hidden = j !== side;
   });
+  pane.scrollTop = top; // The browser clamps the offset to the active image's height.
   viewer.querySelectorAll('.tabs button:not(.close)').forEach((el, j) => el.setAttribute('aria-pressed', j === side));
 }
 viewer.onclose = () => {
@@ -883,11 +888,14 @@ function updateChoices(i) {
 
 // The block under the header owns keyboard shortcuts. A direct #N link overrides resume.
 let positionTimer, jumpY, navigation = 0;
+// A late image can cause a scroll event without any input from the reviewer.
+for (const event of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
+  addEventListener(event, () => navigation++, { passive: true, capture: true });
+}
 function track() {
   // At the end of a round, a short block cannot scroll all the way to the header.
   // Chromium can adjust the bottom position as it unloads embedded frames.
   if (jumpY === undefined || Math.abs(scrollY - jumpY) > 4) {
-    navigation++;
     jumpY = undefined;
     const top = document.getElementById('nav').offsetHeight + 2;
     cur = Math.max(0, articles.findLastIndex(a => a.getBoundingClientRect().top <= top));
@@ -901,9 +909,10 @@ async function go(i, push = true, top = null) {
   flushNote();
   i = Math.max(0, Math.min(i, articles.length));
   if (i === articles.length) return showReview();
-  const request = ++navigation;
+  const request = ++navigation, startY = scrollY;
   await Promise.all(ready.slice(0, top === null ? i : i + 1));
-  if (request !== navigation) return;
+  // Also respect a scroll away from the top during initial restoration (e.g. assistive navigation).
+  if (request !== navigation || (!push && startY === 0 && scrollY > 0)) return;
   if (push && location.hash !== '#' + (i + 1)) history.pushState(null, '', '#' + (i + 1));
   if (top === null) articles[i].scrollIntoView();
   else scrollBy(0, articles[i].getBoundingClientRect().top - top);
@@ -925,7 +934,13 @@ function setFocus(i, n) {
     root.querySelectorAll('[data-n]').forEach(el => el.classList.toggle('on', +el.dataset.n === focus));
     root.querySelectorAll('.vis').forEach(el => el.classList.toggle('dim', !!focus));
   }
-  viewer.querySelector('.mark.on')?.scrollIntoView({ block: 'center' });
+  centerMark();
+}
+// An image can finish loading after the reviewer switches sides or selects another mark.
+function centerMark(img) {
+  const active = viewer.querySelector('.fig:not(.inactive)');
+  if (!viewer.open || !active || (img && !active.contains(img))) return;
+  active.querySelector('.mark.on')?.scrollIntoView({ block: 'center' });
 }
 function focusMark(mark) {
   setFocus(+mark.closest('article').dataset.i, +mark.dataset.n);
