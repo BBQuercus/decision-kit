@@ -29,11 +29,12 @@ Use a round when the human must see something to decide: a UI change, a refactor
 ## Rules
 
 - One block is one decision or one thing to see. Put the most important block first.
-- Every block is a page the human must open, so every block needs something to see or decide. No section headers or dividers («Proposals:», «Part 2»): put that context into the next block's `question`. `decide check` warns about an `info` block with no visual, no options and almost no text.
+- Keep the feed short. Put section context in the next block’s `question`. `decide check` warns about an `info` block with no visual, no options and almost no text.
 - Every `pick` and `question` block has `recommend` (an option letter) and `why` (one sentence).
 - At most 5 options per block (keys A–E). Give options plain names («Dropdown», not «A – Dropdown»): the page adds the letter.
 - Refer to blocks and options by position in chat: «2» is block 2, «2B» is its option B.
-- `compare` shows before/after. Two images or mocks show side by side. Two text files show as one diff: unified for code, redline for Markdown, cell diff for tables (rows matched by their first column).
+- `compare` stacks screenshots on phones and puts them side by side on desktop. Put the most important mark first on `after`. Both crops center on that change. Without marks, phone shots show the footer. Tap a shot to switch between full images.
+- Two text files show one diff. Code uses a unified diff, Markdown uses a redline, and tables match rows by their first column.
 - In a `compare` block, and in every block of a round whose title or folder contains «sign-off», the page shows `recommend` as a dashed suggestion. In a sign-off round, one «Confirm and send» button saves all suggestions and sends. Set `recommend` there only when you would ship it.
 - `question`, `why` and option `desc` are plain text with a few inline tags allowed: `<b>`, `<i>`, `<em>`, `<strong>`, `<code>`, `<br>`. Other tags show as text.
 - `info` bodies are trusted HTML. Keep them short; the page scrolls only vertically, so never put a sideways scroller in them.
@@ -45,7 +46,7 @@ Use a round when the human must see something to decide: a UI change, a refactor
 {
   "title": "Checkout – retry logic", "project": "shop", "commit": "5e42e89", "repo": "/path/to/checkout",
   "blocks": [
-    { "kind": "compare", "title": "fetch() retries", "question": "Ok to ship?",
+    { "kind": "compare", "title": "fetch() retries", "pr": "shop #12", "risk": "none", "question": "Ok to ship?",
       "recommend": "A", "why": "A hanging API now costs 15 s, not 5 min.",
       "before": { "file": "client_before.py", "label": "main" },
       "after": { "file": "client_after.py", "label": "PR head",
@@ -65,7 +66,9 @@ Use a round when the human must see something to decide: a UI change, a refactor
 }
 ```
 
-- Round: `title`, `project`, `commit` (shown on every visual; may be empty), optional `repo` (a git checkout: `decide check` then warns about files older than `commit`).
+- Round: `title`, `project`, `commit` (default head, can be empty), optional `repo` (a git checkout where `decide check` checks file dates against `commit`).
+- On a PR block, set `pr` to a label such as `"shop #12"`. Set `risk` to `"risk"`, `"none"` or `"unknown"`. Describe any risk in the question or body. Comparisons and PR blocks without a risk assessment show «Risk unknown».
+- For several PRs, set each block’s `commit` to its head SHA. Otherwise the page uses `after.commit`, then `visual.commit`, then the round commit. Keep block numbers stable across updates. When the head changes, «Changed since review» asks the human to pick again. Older picks without a recorded head stay valid.
 - Block: `kind` (`pick` | `question` | `compare` | `info`), `title`, optional `question`, `device`, `recommend`, `why`.
   - `pick`: `options`, each with `name`, optional `desc`, and one of `img`/`src`/`file`.
   - `question`: `options` (`name`, `desc`), optional `visual`.
