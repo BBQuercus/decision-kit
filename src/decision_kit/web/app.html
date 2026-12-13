@@ -415,10 +415,11 @@ function sizeMarks(id, ratio) {
   const W = 1000, H = W * ratio, px = W / (el.clientWidth || 300); // viewBox units per CSS pixel
   const r = 11 * px, ring = 13 * px, sw = 1.5 * px;
   const ms = v.marks.map((m, i) => ({ m, n: first + i, side: inline ? (m.x < 50 ? 'r' : 'l') : markSide(m), tx: m.x / 100 * W, ty: m.y / 100 * H }));
-  for (const side of ['l', 'r']) {
-    // Badges stay between the top and bottom edge (centre r from each). If the normal spacing does not
-    // fit the picture height, they move closer together and may overlap.
-    const stack = ms.filter(p => p.side === side).sort((a, b) => a.ty - b.ty);
+  // Inward labels can meet in the middle, so they share one set of rows.
+  const compact = inline && H < ms.length * 2 * r;
+  const stacks = inline && !compact ? [ms.slice()] : ['l', 'r'].map(side => ms.filter(p => p.side === side));
+  for (const stack of stacks) {
+    stack.sort((a, b) => a.ty - b.ty);
     const step = stack.length > 1 ? Math.min(2 * r + 4 * px, (H - 2 * r) / (stack.length - 1)) : 0;
     let last = r - step;
     stack.forEach(p => { p.cy = Math.max(p.ty, last + step); last = p.cy; });
@@ -435,7 +436,7 @@ function sizeMarks(id, ratio) {
       const space = (side === 'l' ? tx : W - tx) / px - 48;
       const limit = Math.min(26, Math.floor(space / 8));
       const text = n + ' · ' + m.text;
-      if (limit >= 9) label = text.length > limit ? text.slice(0, limit - 1) + '…' : text;
+      if (!compact && limit >= 9) label = text.length > limit ? text.slice(0, limit - 1) + '…' : text;
       cx = tx + (side === 'l' ? -1 : 1) * (36 + label.length * 4) * px;
     }
     const half = Math.max(r, (label.length * 4 + 6) * px);
