@@ -280,8 +280,10 @@ Promise.all(['round.json', 'picks', 'notes', 'done'].map(async url => {
   const link = +location.hash.slice(1) - 1;
   const reload = location.hash === resume.hash && performance.getEntriesByType('navigation')[0]?.type === 'reload';
   const linked = Number.isInteger(link) && link >= 0 && !reload;
-  ready = articles.map(a => Promise.all([fillTexts(a),
-    ...Array.from(a.querySelectorAll('img:not([data-crop], [loading="lazy"])'), img => img.decode().catch(() => {}))]));
+  ready = articles.map(a => {
+    const images = [...a.querySelectorAll('img:not([data-crop])')].filter(img => img.loading !== 'lazy');
+    return Promise.all([fillTexts(a), ...images.map(img => img.decode().catch(() => {}))]);
+  });
   addEventListener('scroll', track, { passive: true });
   addEventListener('pagehide', remember);
   if (linked) go(link, false);
@@ -902,7 +904,7 @@ function track() {
   }
   clearTimeout(positionTimer); positionTimer = setTimeout(remember, 150);
 }
-// Wait for the content above the destination. Scrolling or a newer command cancels the jump.
+// Include the destination so the browser can scroll it to the header even at the end of the feed.
 async function go(i, push = true, top = null) {
   if (review.open) review.close();
   if (viewer.open) viewer.close();
@@ -910,7 +912,7 @@ async function go(i, push = true, top = null) {
   i = Math.max(0, Math.min(i, articles.length));
   if (i === articles.length) return showReview();
   const request = ++navigation, startY = scrollY;
-  await Promise.all(ready.slice(0, top === null ? i : i + 1));
+  await Promise.all(ready.slice(0, i + 1));
   // Also respect a scroll away from the top during initial restoration (e.g. assistive navigation).
   if (request !== navigation || (!push && startY === 0 && scrollY > 0)) return;
   if (push && location.hash !== '#' + (i + 1)) history.pushState(null, '', '#' + (i + 1));
