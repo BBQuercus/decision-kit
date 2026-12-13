@@ -115,7 +115,11 @@ def write_atomic(path: Path, text: str) -> None:
 
 
 def read_json(path: Path | None) -> dict[str, Any]:
-    return json.loads(path.read_text()) if path and path.exists() else {}
+    """Read a saved state object. Only a missing file means there is no state yet."""
+    state = json.loads(path.read_text()) if path and path.exists() else {}
+    if not isinstance(state, dict):
+        raise ValueError(f"Expected a JSON object in {path}")
+    return state
 
 
 def inside(base: Path, rel: str) -> Path | None:
@@ -770,6 +774,7 @@ def round_summaries(limit: int | None = None) -> list[dict[str, str]]:
         try:
             spec: Round = json.loads((d / "round.json").read_text())
             picks = read_json(inside(d, "picks.json"))
+            read_json(inside(d, "notes.json"))  # The page needs all three answer files to load.
             picked = len(picks) - len(changed_picks(d, spec, picks))
             decidable = sum(1 for b in spec["blocks"] if b.get("options"))
             when = dt.datetime.fromtimestamp(timestamp)

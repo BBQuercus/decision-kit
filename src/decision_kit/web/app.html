@@ -1067,7 +1067,10 @@ rounds.onclose = () => { if (!rounds.open) roundRequest++; placeStatus(); };
 search.oninput = filterRounds;
 results.onclick = e => {
   const option = e.target.closest('[data-path]');
-  if (option) switchRound(option);
+  if (!option) return;
+  search.focus({ preventScroll: true });
+  selectRound(option);
+  switchRound(option);
 };
 rounds.onkeydown = e => {
   if (e.isComposing || e.altKey || e.metaKey || e.ctrlKey) return;
@@ -1076,7 +1079,7 @@ rounds.onkeydown = e => {
   if (!option) return;
   if (e.key === 'ArrowDown') selectRound(option.nextElementSibling || results.firstElementChild);
   else if (e.key === 'ArrowUp') selectRound(option.previousElementSibling || results.lastElementChild);
-  else if (e.key === 'Enter' && e.target === search) switchRound(option);
+  else if (e.key === 'Enter' && (e.target === search || results.contains(e.target))) switchRound(option);
   else return;
   e.preventDefault();
 };

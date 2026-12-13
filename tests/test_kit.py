@@ -133,8 +133,9 @@ def test_round_search_shares_progress_with_index_without_exposing_answers(rounds
 
 
 def test_round_search_skips_broken_and_disappearing_rounds(rounds: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    broken = shutil.copytree(DEMO, rounds / "demo" / "broken")
-    (broken / "picks.json").write_text("{")
+    for name, content in [("picks", "{"), ("notes", "{"), ("done", "[]")]:
+        broken = shutil.copytree(DEMO, rounds / "demo" / name)
+        (broken / f"{name}.json").write_text(content)
     gone = shutil.copytree(DEMO, rounds / "demo" / "gone")
     lookup = cli.round_at
 
