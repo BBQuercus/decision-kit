@@ -845,8 +845,9 @@ function activeBlock() {
 
 // Stay in the viewer between comparisons. Text, questions and option sets need their whole feed block.
 function moveTo(i) {
+  if (!viewer.open) return go(i);
   if (i < 0 || i >= articles.length) return;
-  if (viewer.open && articles[i].querySelector('.cmp')) {
+  if (articles[i].querySelector('.cmp')) {
     openImage(i, 1);
     positionBlock(i);
   } else go(i);
