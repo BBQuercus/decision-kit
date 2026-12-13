@@ -96,6 +96,7 @@ footer { padding: 22px var(--frame) calc(40px + env(safe-area-inset-bottom)); }
 .shot .frame { pointer-events: none; }
 .shot { display: block; width: 100%; overflow: hidden; }
 /* On phones the switch follows the image until its lower edge is in view. */
+.cmp { scroll-margin-top: var(--header); }
 .cmp .tabs { display: none; }
 @media (max-width: 799px) {
   .cmp .fig.inactive { visibility: hidden; height: 0; overflow: hidden; }
@@ -788,7 +789,7 @@ function nextOpen() {
 // Both the feed and the viewer keep their own selected side.
 function switches() {
   return ['Before', 'After'].map((name, j) =>
-    '<button onclick="switchSide(' + j + ', this.closest(&quot;.cmp, dialog&quot;))">' + name + '</button>').join('');
+    '<button onclick="switchSide(' + j + ', this.closest(&quot;.cmp, dialog&quot;), this)">' + name + '</button>').join('');
 }
 
 // Keep the full images in the same grid cell. Switching sides or picking never replaces the media.
@@ -807,12 +808,13 @@ function openImage(i, j) {
     (pair ? switches() : '') + '<button class="close" onclick="viewer.close()">Close</button></div></div>' +
     '<div class="keys"></div>';
   viewer.showModal();
+  placeStatus();
   switchSide(pair ? j : 0);
   layout();
   updateKeys();
 }
 
-function switchSide(side, root = viewer) {
+function switchSide(side, root = viewer, button = null) {
   const pane = root.querySelector('.pane');
   const top = pane?.scrollTop;
   root.querySelectorAll('.fig').forEach((el, j) => {
@@ -821,12 +823,16 @@ function switchSide(side, root = viewer) {
     if (stamp?.classList.contains('stamp')) stamp.hidden = j !== side;
   });
   if (pane) pane.scrollTop = top;
+  // A shorter image can put the phone switch above the header. Keep the comparison in view.
+  if (!pane && button && button.getBoundingClientRect().top < document.getElementById('nav').offsetHeight) {
+    root.scrollIntoView({ block: 'start' });
+  }
   root.querySelectorAll('.tabs button:not(.close)').forEach((el, j) => el.setAttribute('aria-pressed', j === side));
 }
 viewer.onclose = () => {
   if (viewer.open) return;
   viewer.querySelectorAll('.vis').forEach(el => delete VIS[el.id]);
-  document.getElementById('nav').append(saved);
+  placeStatus();
   viewer.replaceChildren();
   updateKeys();
 };
@@ -836,6 +842,7 @@ function showReview() {
   flushNote();
   renderReview();
   if (!review.open) review.showModal();
+  placeStatus();
 }
 function renderReview() {
     const m = review.querySelector('.pane');
@@ -891,6 +898,7 @@ function showHelp() {
     shortcuts().map(([key, label]) => '<p>' + (key === 'F' ? 'After, before, return to feed' : label) +
       '<kbd>' + key + '</kbd></p>').join('') + '<p>Close shortcuts <kbd>Esc</kbd></p>';
   help.showModal();
+  placeStatus();
 }
 
 // Picks and notes save as per-block patches ({"3": "B"}, null clears), one request at a time, so two open tabs
@@ -902,12 +910,17 @@ const hdrs = () => ({ 'Content-Type': 'application/json', 'X-Round-Rev': REV });
 let stale = false; // the server answered 409: the agent changed the round since this tab loaded it
 const saved = document.getElementById('saved');
 let saving = Promise.resolve(), saveSeq = 0, saveTimer = 0;
+// A pending save may finish while a dialog is open, including help above another panel.
+function placeStatus() {
+  const host = [help, review, viewer].find(dialog => dialog.open) || document.getElementById('nav');
+  if (saved.parentNode !== host) host.append(saved);
+}
+help.onclose = review.onclose = placeStatus;
 function showStatus(text, cls) {
   clearTimeout(saveTimer);
   saved.textContent = text; saved.className = 'saved ' + cls;
-  (document.querySelector('dialog[open]') || document.getElementById('nav')).append(saved);
+  placeStatus();
 }
-review.onclose = () => document.getElementById('nav').append(saved);
 function save(kind, patch) {
   Object.assign(queued[kind], patch);
   const n = ++saveSeq;
