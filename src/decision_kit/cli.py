@@ -347,7 +347,10 @@ def cmd_check(a: argparse.Namespace) -> int:
 def cmd_picks(a: argparse.Namespace) -> int:
     rdir = Path(a.dir).resolve()
     spec: Round = json.loads((rdir / "round.json").read_text())
-    print(answer_text(spec, read_json(rdir / "picks.json"), read_json(rdir / "notes.json")), end="")
+    picks = read_json(rdir / "picks.json")
+    for k in changed_picks(rdir, spec, picks):
+        del picks[k]
+    print(answer_text(spec, picks, read_json(rdir / "notes.json")), end="")
     return 0
 
 

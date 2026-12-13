@@ -142,16 +142,19 @@ def test_saves_are_per_block_patches_and_only_same_origin(rounds: Path, server: 
     assert post(server + "data/x.json", {}, **{"Sec-Fetch-Site": "same-site"}) == 403
 
 
-def test_changed_commits_follow_individual_picks(rounds: Path, server: str) -> None:
+def test_changed_commits_follow_individual_picks(rounds: Path, server: str, capsys) -> None:
     rdir = rounds / "demo" / "tour"
     edit_spec(rdir, lambda s: s["blocks"][0]["after"].update(commit="first"))
     edit_spec(rdir, lambda s: s["blocks"][1].update(commit="other"))
     assert post(server + "picks", {"1": "A", "2": "B", "3": "A"}) == 200
+    assert post(server + "notes", {"1": "Review the timeout."}) == 200
     edit_spec(rdir, lambda s: s.update(commit="next"))
     edit_spec(rdir, lambda s: s["blocks"][0]["after"].update(commit="second"))
     rev = urllib.request.urlopen(server + "round.json").headers["X-Round-Rev"]
     assert post(server + "done", {}, **{"X-Round-Rev": rev}) == 409
     assert not (rdir / "done.json").exists()
+    cli.cmd_picks(type("A", (), {"dir": rdir}))
+    assert "1 Backend: retries in fetch(): –\n  note: Review the timeout.\n" in capsys.readouterr().out
     with urllib.request.urlopen(server + "picks") as response:
         assert response.headers["X-Round-Rev"] == rev
         assert response.headers["X-Changed-Blocks"] == "1,3"

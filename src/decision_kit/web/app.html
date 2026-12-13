@@ -135,8 +135,6 @@ dialog[open] { display: flex; flex-direction: column; }
 #viewer .pane { flex: 1; padding: env(safe-area-inset-top) 0 0; display: grid; }
 #viewer .fig { grid-area: 1 / 1; align-self: center; width: 100%; }
 #viewer .phone .fig { max-width: 480px; justify-self: center; }
-#viewer .vis { max-width: calc((100dvh - 180px) * var(--ratio)); margin: auto; }
-#viewer .gut { padding-inline: var(--gut); }
 #viewer .choices { margin: 0 0 8px; max-height: 32dvh; overflow: auto; }
 #viewer .stamp { position: absolute; top: max(env(safe-area-inset-top),6px); right: 10px; background: var(--bg); }
 @media (max-width: 799px) { dialog { height: 100dvh; } }
@@ -241,7 +239,7 @@ let R, REV = '', picksRev, picks = {}, noteText = {}, sentAt = null, cur = 0;
 const changed = new Set();
 const viewer = document.getElementById('viewer'), review = document.getElementById('review');
 const storageKey = 'decide:' + location.pathname;
-let resume = {}, later = new Set(), articles = [];
+let resume = {}, later = new Set(), articles = [], ready = [];
 try {
   resume = JSON.parse(localStorage.getItem(storageKey)) || {};
   later = new Set(resume.later);
@@ -264,7 +262,7 @@ Promise.all(['round.json', 'picks', 'notes', 'done'].map(async url => {
     (r.headers.get('X-Changed-Blocks') || '').split(',').filter(Boolean).forEach(k => changed.add(+k));
   }
   return r.json();
-})).then(async ([spec, p, nt, dn]) => {
+})).then(([spec, p, nt, dn]) => {
   if (picksRev && picksRev !== REV) {
     document.getElementById('m').innerHTML = '<p>The round changed. <a href="">Reload the round</a></p>';
     return;
@@ -281,26 +279,12 @@ Promise.all(['round.json', 'picks', 'notes', 'done'].map(async url => {
   const link = +location.hash.slice(1) - 1;
   const reload = location.hash === resume.hash && performance.getEntriesByType('navigation')[0]?.type === 'reload';
   const linked = Number.isInteger(link) && link >= 0 && !reload;
-  const target = linked ? link : resume.i;
-  const texts = articles.map(fillTexts);
+  ready = articles.map(a => Promise.all([fillTexts(a),
+    ...Array.from(a.querySelectorAll('img:not([data-crop])'), img => img.decode().catch(() => {}))]));
   addEventListener('scroll', track, { passive: true });
   addEventListener('pagehide', remember);
-  if (target == null || target >= articles.length) {
-    if (linked) showReview();
-    return;
-  }
-  // Only earlier content can move the target. Never pull a reader back after they start scrolling.
-  let interrupted = false;
-  const cancel = () => { interrupted = true; };
-  addEventListener('scroll', cancel, { once: true });
-  const end = linked ? target : target + 1;
-  const images = articles.slice(0, end).flatMap(a => [...a.querySelectorAll('img:not([data-crop])')]);
-  await Promise.all([...texts.slice(0, end), ...images.map(img => img.decode().catch(() => {}))]);
-  removeEventListener('scroll', cancel);
-  if (interrupted || scrollY || review.open || viewer.open) return;
-  if (linked) go(target, false);
-  else if (articles[target]) scrollBy(0, articles[target].getBoundingClientRect().top - resume.top);
-  track();
+  if (linked) go(link, false);
+  else if (articles[resume.i]) go(resume.i, false, resume.top);
 });
 
 // Preselection: a before/after compare, and every block of a sign-off round, shows its
@@ -354,7 +338,6 @@ function sizeImage(img) {
     return;
   }
   const el = img.closest('.vis');
-  el.style.setProperty('--ratio', img.naturalWidth / img.naturalHeight);
   sizeMarks(el.id, img.naturalHeight / img.naturalWidth);
 }
 
@@ -362,7 +345,6 @@ function sizeImage(img) {
 function sizeFrames() {
   document.querySelectorAll('.frame').forEach(f => {
     const [w, h] = DEVICE[f.dataset.device] || DEVICE.phone;
-    f.closest('.vis').style.setProperty('--ratio', w / h);
     const s = f.clientWidth / w;
     if (!f.firstChild) {
       const fr = document.createElement('iframe');
@@ -755,6 +737,7 @@ function nextOpen() {
 
 // Keep the full images in the same grid cell. Switching sides or picking never replaces the media.
 function openImage(i, j) {
+  navigation++;
   const b = R.blocks[i], pair = b.kind === 'compare';
   const media = pair ? [b.before, b.after] : [b.kind === 'pick' ? b.options[j] : b.visual];
   const device = b.device || 'phone';
@@ -787,6 +770,7 @@ viewer.onclose = () => {
 };
 
 function showReview() {
+  navigation++;
   flushNote();
   renderReview();
   if (!review.open) review.showModal();
@@ -898,24 +882,31 @@ function updateChoices(i) {
 }
 
 // The block under the header owns keyboard shortcuts. A direct #N link overrides resume.
-let positionTimer, jumpY;
+let positionTimer, jumpY, navigation = 0;
 function track() {
   // At the end of a round, a short block cannot scroll all the way to the header.
-  if (scrollY !== jumpY) {
+  // Chromium can adjust the bottom position as it unloads embedded frames.
+  if (jumpY === undefined || Math.abs(scrollY - jumpY) > 4) {
+    navigation++;
     jumpY = undefined;
     const top = document.getElementById('nav').offsetHeight + 2;
     cur = Math.max(0, articles.findLastIndex(a => a.getBoundingClientRect().top <= top));
   }
   clearTimeout(positionTimer); positionTimer = setTimeout(remember, 150);
 }
-function go(i, push = true) {
+// Wait for the content above the destination. Scrolling or a newer command cancels the jump.
+async function go(i, push = true, top = null) {
   if (review.open) review.close();
   if (viewer.open) viewer.close();
   flushNote();
   i = Math.max(0, Math.min(i, articles.length));
   if (i === articles.length) return showReview();
+  const request = ++navigation;
+  await Promise.all(ready.slice(0, top === null ? i : i + 1));
+  if (request !== navigation) return;
   if (push && location.hash !== '#' + (i + 1)) history.pushState(null, '', '#' + (i + 1));
-  articles[i].scrollIntoView();
+  if (top === null) articles[i].scrollIntoView();
+  else scrollBy(0, articles[i].getBoundingClientRect().top - top);
   cur = i; jumpY = scrollY;
   remember();
 }
@@ -925,10 +916,16 @@ function setFocus(i, n) {
   const max = blockMarks(R.blocks[i]).length; if (!max) return;
   const focus = (n + max + 1) % (max + 1);
   const a = articles[i];
-  a.dataset.focus = focus;
-  a.querySelectorAll('[data-n]').forEach(el => el.classList.toggle('on', +el.dataset.n === focus));
-  a.querySelectorAll('.vis').forEach(el => el.classList.toggle('dim', !!focus));
-  if (a.querySelector('.cmp') && focus) openImage(i, focus <= (R.blocks[i].before.marks || []).length ? 0 : 1);
+  if (a.querySelector('.cmp') && focus) {
+    const side = focus <= (R.blocks[i].before.marks || []).length ? 0 : 1;
+    if (viewer.open) switchSide(side); else openImage(i, side);
+  }
+  for (const root of viewer.open ? [a, viewer] : [a]) {
+    root.dataset.focus = focus;
+    root.querySelectorAll('[data-n]').forEach(el => el.classList.toggle('on', +el.dataset.n === focus));
+    root.querySelectorAll('.vis').forEach(el => el.classList.toggle('dim', !!focus));
+  }
+  viewer.querySelector('.mark.on')?.scrollIntoView({ block: 'center' });
 }
 function focusMark(mark) {
   setFocus(+mark.closest('article').dataset.i, +mark.dataset.n);
@@ -945,13 +942,13 @@ addEventListener('keydown', e => {
     if (!viewer.open) openImage(i, 1);
     else if (viewer.querySelector('.tabs button').getAttribute('aria-pressed') === 'true') viewer.close();
     else switchSide(0);
+  } else if (k === 'ArrowDown' || k === 'ArrowUp') {
+    if (!b || !blockMarks(b).length || (viewer.open && b.kind !== 'compare')) return;
+    setFocus(i, Number(articles[i].dataset.focus || 0) + (k === 'ArrowDown' ? 1 : -1));
   } else if (viewer.open) return;
   else if (k === 'ArrowRight' || k === 'Enter') go(cur + 1);
   else if (k === 'ArrowLeft') go(cur - 1);
-  else if (k === 'ArrowDown' || k === 'ArrowUp') {
-    if (!b || !blockMarks(b).length) return;
-    setFocus(i, Number(articles[i].dataset.focus || 0) + (k === 'ArrowDown' ? 1 : -1));
-  } else if (/^[1-9]$/.test(k)) go(+k - 1);
+  else if (/^[1-9]$/.test(k)) go(+k - 1);
   else if (k === '0' || k === 'r') showReview();
   else return;
   e.preventDefault();
