@@ -890,7 +890,10 @@ function openImage(i, j) {
     ')"' + (i + 1 === articles.length ? ' disabled' : '') + '>Next →</button></div></div>' +
     '<div class="keys"></div>';
   viewer.querySelector('.step button:nth-child(2)').disabled = document.getElementById('next').disabled;
-  if (!viewer.open) viewer.showModal();
+  if (!viewer.open) {
+    viewer.dataset.start = i;
+    viewer.showModal();
+  }
   placeStatus();
   switchSide(pair ? j : 0);
   updateKeys();
@@ -917,6 +920,11 @@ function clearViewer() {
 viewer.onclose = () => {
   if (viewer.open) return;
   clearViewer();
+  // The dialog restores its original opener, even after stepping to another comparison.
+  if (cur === +viewer.dataset.i && cur !== +viewer.dataset.start && !review.open) {
+    const fig = articles[cur].querySelector('.cmp .fig:not(.inactive)');
+    (fig.querySelector('.shot') || fig.querySelector('.side button'))?.focus({ preventScroll: true });
+  }
   placeStatus();
   updateKeys();
 };
@@ -995,11 +1003,11 @@ function showHelp() {
 
 // Load summaries only when the reviewer opens the switcher. Keep search keystrokes out of the feed.
 const search = document.getElementById('search'), results = document.getElementById('results');
-let summaries = [], roundRequest = 0;
+let summaries, roundRequest = 0;
 async function showRounds() {
   const request = ++roundRequest;
   flushNote();
-  summaries = [];
+  summaries = null;
   search.value = '';
   results.textContent = 'Loading rounds…';
   rounds.showModal();
@@ -1018,6 +1026,7 @@ async function showRounds() {
 }
 
 function filterRounds() {
+  if (!summaries) return;
   const query = search.value.trim().toLowerCase();
   results.innerHTML = summaries.filter(row => (row.title + ' ' + row.path).toLowerCase().includes(query)).map((row, i) => {
     const path = new URL('../../../' + row.path, location.href).pathname;
@@ -1035,6 +1044,7 @@ function filterRounds() {
 }
 
 function selectRound(option) {
+  roundRequest++; // Editing the query or moving the selection cancels a switch waiting for autosave.
   results.querySelector('[aria-selected=true]')?.setAttribute('aria-selected', 'false');
   if (!option) return search.removeAttribute('aria-activedescendant');
   option.setAttribute('aria-selected', 'true');
@@ -1053,7 +1063,7 @@ async function switchRound(option) {
   location.assign(path);
 }
 
-rounds.onclose = () => { roundRequest++; placeStatus(); };
+rounds.onclose = () => { if (!rounds.open) roundRequest++; placeStatus(); };
 search.oninput = filterRounds;
 results.onclick = e => {
   const option = e.target.closest('[data-path]');
@@ -1187,6 +1197,8 @@ async function go(i, push = true, top = null) {
 }
 
 function positionBlock(i, push = true, top = null) {
+  const focused = document.activeElement.closest('article');
+  if (focused && focused !== articles[i]) document.activeElement.blur();
   if (push && location.hash !== '#' + (i + 1)) history.pushState(null, '', '#' + (i + 1));
   if (top === null) articles[i].scrollIntoView();
   else scrollBy(0, articles[i].getBoundingClientRect().top - top);

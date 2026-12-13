@@ -757,22 +757,29 @@ def ctype_of(path: Path) -> str:
 
 def round_summaries(limit: int | None = None) -> list[dict[str, str]]:
     """Share titles and progress between the recent index and the full round picker."""
-    rows = []
-    found = (round_at(p.parent.parent.name, p.parent.name) for p in ROUNDS.glob("*/*/round.json"))
-    for d in sorted(filter(None, found), key=lambda d: (d / "round.json").stat().st_mtime, reverse=True)[:limit]:
-        spec_path = d / "round.json"
+    found = []
+    for path in ROUNDS.glob("*/*/round.json"):
         try:
-            spec: Round = json.loads(spec_path.read_text())
-        except ValueError:
-            continue
-        picks = read_json(inside(d, "picks.json"))
-        picked = len(picks) - len(changed_picks(d, spec, picks))
-        decidable = sum(1 for b in spec.get("blocks", []) if b.get("options"))
-        when = dt.datetime.fromtimestamp(spec_path.stat().st_mtime)
-        done = read_json(inside(d, "done.json"))
-        sent = " · sent" if "answer" in done and done.get("rev") == round_rev(d) else ""
+            if d := round_at(path.parent.parent.name, path.parent.name):
+                found.append((path.stat().st_mtime, d))
+        except OSError:
+            continue  # A round can disappear during the scan.
+
+    rows = []
+    for timestamp, d in sorted(found, reverse=True)[:limit]:
+        try:
+            spec: Round = json.loads((d / "round.json").read_text())
+            picks = read_json(inside(d, "picks.json"))
+            picked = len(picks) - len(changed_picks(d, spec, picks))
+            decidable = sum(1 for b in spec["blocks"] if b.get("options"))
+            when = dt.datetime.fromtimestamp(timestamp)
+            done = read_json(inside(d, "done.json"))
+            sent = " · sent" if "answer" in done and done.get("rev") == round_rev(d) else ""
+            title = str(spec.get("title", d.name))
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            continue  # An unreadable spec or answer file must not hide the rest of the archive.
         detail = f"{d.parent.name} · {when:%Y-%m-%d %H:%M} · {picked}/{decidable} picked{sent}"
-        rows.append({"path": f"r/{d.parent.name}/{d.name}/", "title": spec.get("title", d.name), "detail": detail})
+        rows.append({"path": f"r/{d.parent.name}/{d.name}/", "title": title, "detail": detail})
     return rows
 
 

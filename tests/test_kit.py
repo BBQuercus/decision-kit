@@ -132,6 +132,22 @@ def test_round_search_shares_progress_with_index_without_exposing_answers(rounds
     assert updated["detail"].endswith("0/6 picked")
 
 
+def test_round_search_skips_broken_and_disappearing_rounds(rounds: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    broken = shutil.copytree(DEMO, rounds / "demo" / "broken")
+    (broken / "picks.json").write_text("{")
+    gone = shutil.copytree(DEMO, rounds / "demo" / "gone")
+    lookup = cli.round_at
+
+    def remove_after_lookup(project: str, name: str) -> Path | None:
+        path = lookup(project, name)
+        if path == gone:
+            (gone / "round.json").unlink()
+        return path
+
+    monkeypatch.setattr(cli, "round_at", remove_after_lookup)
+    assert [row["path"] for row in cli.round_summaries()] == ["r/demo/tour/"]
+
+
 def test_notes_autosave_and_picks_print_them(rounds: Path, server: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert post(server + "picks", {"1": "B"}) == 200
     assert post(server + "notes", {"1": "Cap the back-off at 4 s.", "2": "  "}) == 200
