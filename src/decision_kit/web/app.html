@@ -6,10 +6,10 @@
 <meta name="apple-mobile-web-app-title" content="Decide"><meta name="theme-color" content="#111113">
 <!-- The decision page. Served by `decide serve` for every round folder; reads ./round.json, autosaves ./picks and ./notes. -->
 <style>
-/* Green = picked (and done in the nav), amber = recommended (dashed: suggested, not saved yet), red only for «changed» arrows. */
+/* Green = picked, amber = recommended (dashed: suggested, not saved yet), red only for «changed» arrows. */
 :root {
-  --bg: #f6f6f4; --card: #fff; --ink: #18181b; --muted: #6b7280; --line: #e4e4e0; --hl: #eeeeea;
-  --ok: #16a34a; --pick-bg: #e8f6ec; --star: #b45309; --changed: #e11d48; --look: #2563eb; --critique: #d97706;
+  --bg: #f7f6f1; --card: #fff; --ink: #192f2a; --muted: #53655e; --line: #d4dbd5; --hl: #eeeeea;
+  --ok: #006953; --pick-bg: #e5f5ee; --star: #b45309; --changed: #e11d48; --look: #2563eb; --critique: #d97706;
   --add: #dcfce7; --add-ink: #166534; --del: #fee2e2; --del-ink: #991b1b;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
@@ -25,87 +25,122 @@ kbd { font: 600 11px ui-monospace, monospace; border: 1px solid var(--line); bor
 .muted { color: var(--muted); }
 .star { color: var(--star); }
 
-/* The page scrolls only vertically, also on a phone (and in iPhone Mirroring on a Mac, where a
-   sideways drag is awkward): nothing below is a sideways scroller – the nav wraps, cards and
-   compare sides stack, and every visual scales to its column. */
-nav { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
-nav .pg { display: flex; align-items: center; gap: 4px; }
-nav .pg button { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); }
-nav .pg b { font: 600 14px ui-monospace, monospace; padding: 0 6px; min-width: 64px; text-align: center; }
-nav .dots { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; }
-/* Dots that do not fit beside the pager (fitNav) move to their own row below and wrap, so every block stays reachable. */
-nav.many .dots { order: 9; flex-basis: 100%; flex-wrap: wrap; }
-nav .dot { flex: 0 0 20px; height: 28px; border: 0; background: none; padding: 0; display: grid; place-items: center; }
-nav .dot::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
-nav .dot.done::before { background: var(--ok); }
-nav .dot.sug::before { background: none; border: 1.5px dashed var(--star); width: 7px; height: 7px; }
-nav .dot.cur::before { outline: 2px solid var(--ink); outline-offset: 2px; }
-nav .rev { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); font-size: 14px; }
-nav .rev.cur { border-color: var(--ink); }
-/* Save status: a pill that floats under the nav, out of the layout, so a save never moves the nav or the page. */
-nav .saved { position: absolute; top: calc(100% + 6px); right: 16px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: 12px; box-shadow: 0 1px 4px rgb(0 0 0 / .1); pointer-events: none; opacity: 0; transition: opacity .3s; }
-nav .saved.show { opacity: 1; }
-nav .saved.err { color: #fff; background: var(--changed); border-color: var(--changed); } /* white on red: 4.7:1 in both themes */
+/* The header and choices keep their size while picks and save status change. */
+:root { --frame: 18px; --gut: 34px; --header: calc(56px + env(safe-area-inset-top)); }
+body { -webkit-text-size-adjust: 100%; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+button, summary { touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer; }
+button { background: none; border: none; padding: 0; }
+nav { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
+main, .bar { max-width: 1070px; margin: auto; }
+.bar, .by, .end, .side, .tabs { display: flex; align-items: center; gap: 9px; }
+.bar { height: var(--header); padding: env(safe-area-inset-top) var(--frame) 0; }
+.bar strong { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.03em; }
+.bar button, .end, .by, .side { font-size: 13px; font-weight: 600; }
+.bar button { flex: none; min-height: 36px; border-radius: 24px; }
+.bar .review { width: 36px; border-radius: 9px; font-size: 20px; }
+.review, #next { background: var(--ink); color: var(--bg); }
+#next { width: 108px; }
+#progress { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.saved { position: fixed; top: calc(var(--header) + 6px); right: var(--frame); padding: 3px 10px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: 12px; pointer-events: none; opacity: 0; }
+.saved.show { opacity: 1; }
+.saved.err { color: white; background: var(--changed); border-color: var(--changed); }
 
-main { max-width: 1200px; margin: 0 auto; padding: 20px 16px calc(40px + env(safe-area-inset-bottom)); }
-h1 { font-size: 22px; margin: 0; overflow-wrap: anywhere; }
-.q { font-size: 16px; margin: 4px 0 14px; }
-.call { border-left: 3px solid var(--star); background: var(--card); border-radius: 0 10px 10px 0; padding: 10px 14px; margin: 0 0 18px; max-width: 900px; }
-
-/* --colw: a phone-shaped visual that fits the viewport height below the nav and the card header */
-:root { --colw: max(180px, min(320px, calc((100vh - 290px) * 0.462))); --gut: 34px; }
-/* Pick blocks: each option is one card – header, picture, and the notes for its own arrows. */
-.cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
-.cards.wide { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 13px; display: grid; gap: 12px; align-content: start; }
-.card.on { border: 2px solid var(--ok); padding: 12px; background: var(--pick-bg); }
-.card.sug { border: 2px dashed var(--star); padding: 12px; }
-.pickarea { border: 0; background: none; padding: 0; text-align: left; display: grid; gap: 10px; }
-.hd { display: flex; align-items: center; gap: 10px; }
-.hd b { font-size: 16px; min-width: 0; overflow-wrap: anywhere; }
-.rec { margin-left: auto; font-size: 12px; color: var(--star); border: 1px solid currentColor; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
-.radio { flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line); }
-.on .radio { border: 6px solid var(--ok); }
-.phone .fig { width: 100%; max-width: calc(var(--colw) + 2 * var(--gut)); justify-self: center; margin: 0 auto; }
-
-/* Question, compare and info blocks: the options as a row of choices under the question. */
-.choices { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
-.choice { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 9px 14px 9px 10px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); max-width: 100%; }
-.choice > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-.choice.on { border-color: var(--ok); background: var(--pick-bg); }
-.choice.sug { border-style: dashed; border-color: var(--star); }
-.choice .radio { margin-top: 1px; }
+article { scroll-margin-top: var(--header); padding: 22px var(--frame) 12px; border-bottom: 1px solid var(--line); }
+.by { color: var(--muted); }
+.by b { font: bold 14px ui-monospace, monospace; color: var(--ok); padding-right: 9px; border-right: 1px solid var(--line); }
+.flag { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; padding: 4px 8px; border-radius: 6px; font: 650 12px/1.3 system-ui; }
+.by .flag { margin-left: auto; }
+.flag svg { width: 15px; height: 15px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.none { color: #116549; background: #def4e9; }
+.risk { color: #9d3d0e; background: #ffebd5; }
+.unknown { color: #6c4c17; background: repeating-linear-gradient(-45deg,#f7f0dc,#f7f0dc 4px,#fff9eb 4px,#fff9eb 8px); }
+.question { background: #e6efff; color: #2855b3; }
+.mock { color: #7243a6; background: #f1e8ff; }
+.info { background: var(--hl); }
+.change { margin-top: 8px; font-size: 13px; font-weight: 650; color: var(--star); }
+h1, .copy h2 { font: 500 29px/1.08 Georgia, serif; letter-spacing: -.04em; margin: 13px 0 9px; }
+.q { margin-bottom: 10px; }
+.detail { padding: 12px 14px; background: var(--hl); border-radius: 6px; margin: 12px 0; }
+.detail > :first-child { margin-top: 0; }
+.detail > :last-child { margin-bottom: 0; }
+.detail :is(img, video, iframe, table) { max-width: 100%; }
+.call { font-size: 14px; margin: 12px 0; }
+.choices { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0 0; }
+.choice { display: flex; align-items: center; justify-content: center; gap: 6px; flex: 1 1 auto; min-width: 0; min-height: 47px;
+  padding: 7px; background: var(--card); border: 1px solid var(--line); border-radius: 7px; font-size: 14px; }
 .choice small { display: block; color: var(--muted); }
+.radio { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 1.5px solid #a9b8af; }
+.choice.sug { border-style: dashed; border-color: var(--star); }
+.choice.on, .tabs [aria-pressed=true] { color: var(--ok); background: var(--pick-bg); border-color: var(--ok); box-shadow: inset 0 0 0 .5px var(--ok); }
+.on .radio { background: var(--ok); border: 0; clip-path: polygon(0 52%,13% 39%,38% 65%,85% 14%,100% 27%,39% 91%); }
+.end { justify-content: space-between; align-items: start; color: var(--muted); }
+.end button, .end summary { display: flex; align-items: center; min-height: 44px; list-style: none; white-space: nowrap; }
+.end summary::-webkit-details-marker { display: none; }
+.end button[aria-pressed=true] { color: var(--star); }
+.end:has([open]) { flex-wrap: wrap; gap: 0; }
+.end details[open] { width: 100%; }
+textarea { display: block; width: 100%; font: 16px/1.4 system-ui; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
+/* Keep the last decision and Review together, with room to scroll it up to the header. */
+.last { min-height: calc(100dvh - var(--header)); }
+footer { padding: 22px var(--frame) calc(40px + env(safe-area-inset-bottom)); }
 
-.fig { margin: 0; display: grid; gap: 6px; align-content: start; }
-.fig .side { font: 700 11px ui-monospace, monospace; text-transform: uppercase; color: var(--muted); letter-spacing: .04em; }
-/* No iOS long-press callout or image preview: a held finger hides the arrows (see «peek» below). */
-.vis { position: relative; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-.gut .vis, .gut .fig .side { margin: 0 var(--gut); } /* room for the arrow badges, on every visual of the block so all keep one size */
-.vis .clip { position: relative; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: var(--card); }
+.fig { margin: 0; min-width: 0; }
+.side { min-height: 36px; justify-content: space-between; padding: 0 var(--frame); }
+.side button { color: var(--muted); font-size: 12px; min-height: 36px; }
+.cmp, .cards { margin: 0 calc(-1 * var(--frame)); display: grid; grid-template-columns: minmax(0, 1fr); }
+.cards .side { font-size: 14px; }
+.cards small { display: block; padding: 0 var(--frame) 6px; }
+.cards .txt, .cards .notes { margin-inline: var(--frame); }
+.shot .frame { pointer-events: none; }
+.shot { display: block; width: 100%; overflow: hidden; }
+.shot img { display: block; width: 100%; }
+.cmp .shot img { height: min(43vw, 21svh); object-fit: cover; }
+.vis { position: relative; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.gut .vis { margin-inline: var(--gut); }
 .vis img { display: block; width: 100%; height: auto; }
 .vis .frame { position: relative; overflow: hidden; }
-.vis iframe { border: 0; transform-origin: 0 0; position: absolute; left: 0; top: 0; background: #fff; }
-.card .vis iframe { pointer-events: none; } /* in a pick card a tap picks; elsewhere mocks and charts stay interactive */
-.vis svg.marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; transition: opacity .15s; }
-body.nomarks svg.marks { opacity: 0; }
-/* Arrows get out of the way: hidden while the mouse is over the image, or while a finger holds it. */
+.vis iframe { border: 0; transform-origin: 0 0; position: absolute; left: 0; top: 0; background: white; }
+.vis svg.marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+body.nomarks svg.marks, .vis.peek svg.marks { opacity: 0; }
 @media (hover: hover) { .vis:hover svg.marks { opacity: 0; } }
-.vis.peek svg.marks { opacity: 0; }
-.vis .stamp { position: absolute; right: 6px; bottom: 6px; font: 600 10px ui-monospace, monospace; background: #000a; color: #fff; padding: 1px 6px; border-radius: 6px; }
+.stamp { font: 11px ui-monospace, monospace; color: var(--muted); }
 .mark { transition: opacity .15s; }
 .dim .mark { opacity: .18; } .dim .mark.on { opacity: 1; }
-
-.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.cmp.phone { grid-template-columns: repeat(2, minmax(0, calc(var(--colw) + 2 * var(--gut)))); justify-content: center; }
-.cmp.single.phone { grid-template-columns: minmax(0, calc(var(--colw) + 2 * var(--gut))); }
-.cmp.single.wide { grid-template-columns: 1fr; }
-.solo { margin: 0 0 12px; }
-.solo.phone { max-width: calc(var(--colw) + 2 * var(--gut)); }
-@media (max-width: 700px) {
-  /* One under the other, full width – scroll down to compare. */
-  .cmp, .cmp.phone, .cmp.single.phone { grid-template-columns: minmax(0, 1fr); }
+.solo.phone { max-width: 480px; margin: auto; }
+@media (min-width: 800px) {
+  :root { --header: 64px; }
+  article { display: grid; grid-template-columns: 320px minmax(0,1fr); gap: 12px 28px; align-items: start; padding-block: 36px; }
+  .view { grid-area: 1 / 2 / 3 / 3; min-width: 0; }
+  .actions { grid-column: 1; }
+  .copy h2 { font-size: 32px; }
+  .cmp, .cards { margin: 0; gap: 12px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .cards { grid-template-columns: repeat(auto-fit,minmax(min(100%,200px),1fr)); }
+  .cards.wide { grid-template-columns: minmax(0,1fr); }
+  .side, .cards small { padding-inline: 0; }
+  .cards .txt, .cards .notes { margin-inline: 0; }
+  .cmp .shot img { aspect-ratio: 390/340; height: auto; }
+  .cmp.wide .shot img { aspect-ratio: 16/10; }
+  .shot { border-radius: 10px; }
+  .choice { font-size: 13px; }
 }
+body:has(dialog[open]) { overflow: hidden; }
+dialog { color: var(--ink); background: var(--bg); border: 0; padding: 0; width: min(100%, 900px); max-width: 100%; max-height: 100dvh; }
+dialog::backdrop { background: #000b; }
+dialog[open] { display: flex; flex-direction: column; }
+.pane { overflow: auto; overscroll-behavior: contain; padding: var(--frame); }
+.dock { flex: none; padding: 8px var(--frame) calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.tabs { justify-content: space-between; }
+.tabs button { min-height: 44px; padding: 0 14px; font-size: 14px; font-weight: 600; border: 1px solid var(--line); border-radius: 8px; }
+.tabs .close { margin-left: auto; }
+#viewer { height: 100dvh; }
+#viewer .pane { flex: 1; padding: env(safe-area-inset-top) 0 0; display: grid; }
+#viewer .fig { grid-area: 1 / 1; align-self: center; width: 100%; }
+#viewer .fig.inactive { visibility: hidden; height: 0; overflow: hidden; }
+#viewer .phone .fig { max-width: 480px; justify-self: center; }
+#viewer .choices { margin: 0 0 8px; max-height: 32dvh; overflow: auto; }
+#viewer .stamp { position: absolute; top: max(env(safe-area-inset-top),6px); right: 10px; background: var(--bg); }
+@media (max-width: 799px) { dialog { height: 100dvh; } }
 
 .notes { list-style: none; padding: 0; margin: 0; display: grid; gap: 2px; }
 .notes li { display: flex; gap: 8px; align-items: baseline; padding: 4px 6px; border-radius: 8px; cursor: pointer; font-size: 14px; }
@@ -123,15 +158,10 @@ table.rev td { padding: 10px 6px; border-bottom: 1px solid var(--line); vertical
 table.rev td:first-child { width: 1%; white-space: nowrap; } /* block number: «10» never breaks into «1» over «0» */
 table.rev td:last-child { width: 40%; } /* the pick: room for a whole word («Einstellung», not «Einstellun» / «g») */
 .reply { margin-top: 18px; max-width: 760px; }
-.confirm { margin-top: 18px; padding: 12px 18px; border: 0; border-radius: 12px; background: var(--ok); color: #fff; font-weight: 700; font-size: 16px; }
+.confirm { margin-top: 18px; padding: 12px 18px; border: 0; border-radius: 12px; background: var(--ink); color: var(--bg); font-weight: 700; font-size: 16px; }
 .confirm.alt { background: none; color: var(--ink); border: 1.5px solid var(--line); margin-right: 8px; }
 .call { overflow-wrap: anywhere; }
 
-/* Note for the agent: always open on every block, autosaved. */
-.notebox { margin: 0 0 18px; max-width: 760px; }
-.notebox label { display: block; font-size: 13px; color: var(--muted); margin: 0 0 4px; }
-.notebox textarea { width: 100%; min-height: 64px; font: 16px/1.4 system-ui, -apple-system, sans-serif; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); resize: vertical; }
-.notebox textarea:focus { outline: none; border-color: var(--ink); }
 .rnote { color: var(--muted); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
 
 /* Text files: code, diffs, Markdown and tables. Long lines wrap – nothing scrolls sideways. */
@@ -144,7 +174,7 @@ table.rev td:last-child { width: 40%; } /* the pick: room for a whole word («Ei
 table.code { width: 100%; border-collapse: collapse; font: 12.5px/1.55 ui-monospace, "SF Mono", Menlo, monospace; }
 table.code td { padding: 0 8px; vertical-align: top; }
 table.code td.g { width: 1%; padding: 1px 0 0 6px; white-space: nowrap; }
-table.code td.ln { width: 1%; padding: 0 4px; color: var(--muted); text-align: right; font-size: 11px; user-select: none; }
+table.code td.ln { width: 1%; padding: 0 4px; color: var(--muted); white-space: nowrap; text-align: right; font-size: 11px; user-select: none; }
 table.code td.t { white-space: pre-wrap; overflow-wrap: anywhere; }
 table.code tr.add { background: var(--add); } table.code tr.add td.t { color: var(--add-ink); }
 table.code tr.del { background: var(--del); } table.code tr.del td.t { color: var(--del-ink); }
@@ -183,7 +213,15 @@ table.tbl { border-collapse: collapse; width: 100%; font: 13px ui-monospace, "SF
 }
 </style></head>
 <body>
-<nav id="nav"></nav>
+<nav id="nav"><div class="bar">
+  <button class="review" aria-label="Review picks and notes" onclick="showReview()">☷</button>
+  <strong></strong><span id="progress"></span>
+  <button id="next" onclick="nextOpen()">Next open →</button>
+</div><span id="saved" class="saved" role="status"></span></nav>
+<dialog id="viewer" aria-label="Full image"></dialog>
+<dialog id="review" aria-label="Review picks and notes">
+  <div class="pane"></div><div class="dock tabs"><button class="close" onclick="review.close()">Back to feed</button></div>
+</dialog>
 <main id="m"><p class="muted">Loading…</p></main>
 <script>
 if (!location.pathname.endsWith('/')) location.replace(location.pathname + '/' + location.hash);
@@ -200,16 +238,60 @@ function rich(s) {
 const TAGS = ['changed', 'look', 'critique'], tagOf = m => TAGS.includes(m.tag) ? m.tag : 'changed';
 // A file name from round.json as a URL path: each segment encoded, so spaces, # and ? load the right file.
 const enc = f => String(f).split('/').map(encodeURIComponent).join('/');
-let R, REV = '', picks = {}, noteText = {}, sentAt = null, cur = 0, focus = 0, view = 0; // view: 0 side by side, 1 after, 2 before (compare blocks)
+let R, REV = '', picksRev, picks = {}, noteText = {}, sentAt = null, cur = 0;
+const changed = new Set();
+const viewer = document.getElementById('viewer'), review = document.getElementById('review');
+const storageKey = 'decide:' + location.pathname;
+let resume = {}, later = new Set(), articles = [], ready = [];
+try {
+  resume = JSON.parse(localStorage.getItem(storageKey)) || {};
+  later = new Set(resume.later);
+} catch {} // Private browsing can disable storage.
+history.scrollRestoration = 'manual';
 
-// REV: the round.json version this tab shows. Every write sends it; after the agent changes the round, an old tab gets 409.
-Promise.all(['round.json', 'picks', 'notes', 'done'].map(u => fetch(u).then(r => { if (u === 'round.json') REV = r.headers.get('X-Round-Rev') || ''; return r.json(); })))
-  .then(([spec, p, nt, dn]) => {
+// Save a position relative to the block so an earlier change need not lose the reader's place.
+function remember() {
+  if (!articles[cur]) return;
+  const position = { i: cur, top: articles[cur].getBoundingClientRect().top, later: [...later], hash: location.hash };
+  try { localStorage.setItem(storageKey, JSON.stringify(position)); } catch {}
+}
+
+// REV protects writes from a tab opened before the agent updated the round.
+Promise.all(['round.json', 'picks', 'notes', 'done'].map(async url => {
+  const r = await fetch(url);
+  if (url === 'round.json') REV = r.headers.get('X-Round-Rev') || '';
+  if (url === 'picks') {
+    picksRev = r.headers.get('X-Round-Rev');
+    (r.headers.get('X-Changed-Blocks') || '').split(',').filter(Boolean).forEach(k => changed.add(+k));
+  }
+  return r.json();
+})).then(([spec, p, nt, dn]) => {
+  if (picksRev && picksRev !== REV) {
+    document.getElementById('m').innerHTML = '<p>The round changed. <a href="">Reload the round</a></p>';
+    return;
+  }
   R = spec; picks = p; noteText = nt; document.title = R.title;
-  sentAt = 'answer' in dn && dn.rev === REV ? dn.at : null; // the same rule as `decide wait`: a Send of this version
+  sentAt = 'answer' in dn && dn.rev === REV ? dn.at : null;
   R.blocks.forEach(b => { if (b.recommend) b.recommend = String(b.recommend).toUpperCase(); });
-  cur = Math.min(+(location.hash.slice(1) || 1) - 1, R.blocks.length); if (!(cur >= 0)) cur = 0;
-  render();
+  document.querySelector('.bar strong').textContent = R.title;
+  const blocks = R.blocks.map(block);
+  const last = blocks.pop() || '';
+  document.getElementById('m').innerHTML = blocks.join('') + '<div class="last">' + last +
+    '<footer><button class="confirm" onclick="showReview()">Review and send</button>' + keys() + '</footer></div>';
+  articles = [...document.querySelectorAll('main > article, main > .last > article')];
+  updateProgress();
+  layout();
+  const link = +location.hash.slice(1) - 1;
+  const reload = location.hash === resume.hash && performance.getEntriesByType('navigation')[0]?.type === 'reload';
+  const linked = Number.isInteger(link) && link >= 0 && !reload;
+  ready = articles.map(a => {
+    const images = [...a.querySelectorAll('img:not([data-crop])')].filter(img => img.loading !== 'lazy');
+    return Promise.all([fillTexts(a), ...images.map(img => img.decode().catch(() => {}))]);
+  });
+  addEventListener('scroll', track, { passive: true });
+  addEventListener('pagehide', remember);
+  if (linked) go(link, false);
+  else if (articles[resume.i]) go(resume.i, false, resume.top);
 });
 
 // Preselection: a before/after compare, and every block of a sign-off round, shows its
@@ -220,10 +302,9 @@ const isSignoff = () => /sign-?off/i.test(R.title + ' ' + location.pathname);
 const suggest = i => { const b = R.blocks[i]; return !picks[i + 1] && b.recommend && b.options && (b.kind === 'compare' || isSignoff()) ? b.recommend : null; };
 function confirmAll() {
   const patch = {}; R.blocks.forEach((b, i) => { const s = suggest(i); if (s) patch[i + 1] = picks[i + 1] = s; });
-  render(); return save('picks', patch);
+  Object.keys(patch).forEach(k => updateChoices(k - 1));
+  updateProgress(); renderReview(); return save('picks', patch);
 }
-// Pick state of option letter l in the current block: ' on' (picked), ' sug' (suggested) or ''.
-const state = l => picks[cur + 1] === l ? ' on' : suggest(cur) === l ? ' sug' : '';
 
 // All marks of a block share one numbering (1, 2, …), so «arrow 3» is unique per block.
 function blockMarks(b) {
@@ -232,32 +313,61 @@ function blockMarks(b) {
 }
 
 const VIS = {}; // visual element id -> { v, first }: which spec visual it shows and its first mark number
-// One picture (image or HTML mock) with its arrow layer; `side` is a caption above it (BEFORE / AFTER).
-function visual(v, device, side, firstMark) {
-  const commit = v.commit || R.commit;
+// Media in the feed and in the full-screen viewer share the same mark numbering.
+function visual(v, device, firstMark, caption, open = '', crop = null) {
+  const stamp = v.commit ? '<span class="stamp">' + esc(v.commit) + '</span>' : '';
+  const cap = caption || (open && stamp) ? '<figcaption class="side">' + esc(caption) + stamp +
+    (open ? '<button onclick="' + open + '">Full image ↗</button>' : '') + '</figcaption>' : '';
+  const start = '<figure class="fig">' + cap;
+  const src = esc(enc(v.img || v.src));
+  const label = esc(caption || v.label || v.name || 'Image');
+  if (v.img && crop !== null) {
+    return start + '<button class="shot" aria-label="Full image – ' + label + '" onclick="' + open + '">' +
+      '<img src="' + src + '" alt="' + label + '" data-crop="' + Number(crop.x) + ',' + Number(crop.y) + '" onload="sizeImage(this)"></button></figure>';
+  }
   const id = 'v' + Math.random().toString(36).slice(2);
   VIS[id] = { v, first: firstMark };
-  if (v.file) return '<figure class="fig">' + (side ? '<figcaption class="side">' + esc(side) + '</figcaption>' : '') +
-    '<div class="txt" id="' + id + '"><div class="meta">Loading ' + esc(v.file) + '…</div></div></figure>';
-  const media = v.img ? '<img src="' + esc(enc(v.img)) + '" alt="" onload="sizeMarks(\'' + id + '\', this.naturalHeight / this.naturalWidth)">'
-    : '<div class="frame" data-src="' + esc(enc(v.src)) + '" data-device="' + device + '"></div>';
-  return '<figure class="fig">' + (side ? '<figcaption class="side">' + esc(side) + '</figcaption>' : '') +
-    '<div class="vis" id="' + id + '"><div class="clip">' + media + (commit ? '<span class="stamp">' + esc(commit) + '</span>' : '') +
-    '</div><svg class="marks"></svg></div></figure>';
+  if (v.file) return start + '<div class="txt" id="' + id + '"><div class="meta">Loading ' + esc(v.file) + '…</div></div></figure>';
+  const media = v.img ? '<img src="' + src + '" alt="' + label + '" onload="sizeImage(this); centerMark(this)">'
+    : '<div class="frame" data-src="' + src + '" data-device="' + device + '"></div>';
+  const button = open && (v.img || v.name);
+  return start + '<div class="vis" id="' + id + '">' +
+    (button ? '<button class="shot" aria-label="Full image – ' + label + '" onclick="' + open + '">' + media + '</button>' : media) +
+    '<svg class="marks"></svg></div></figure>';
+}
+
+function sizeImage(img) {
+  if (img.hasAttribute('data-crop')) {
+    // object-fit: cover can crop either axis. Keep the target inside the visible area.
+    const [x, y] = img.dataset.crop.split(',').map(Number);
+    const scale = Math.max(img.clientWidth / img.naturalWidth, img.clientHeight / img.naturalHeight);
+    const offset = (p, size, box) => -Math.max(0, Math.min(size * p / 100 - box / 2, size - box)) + 'px';
+    img.style.objectPosition = offset(x, img.naturalWidth * scale, img.clientWidth) + ' ' +
+      offset(y, img.naturalHeight * scale, img.clientHeight);
+    return;
+  }
+  const el = img.closest('.vis');
+  sizeMarks(el.id, img.naturalHeight / img.naturalWidth);
 }
 
 // HTML mocks render at true device size, scaled to the column width.
 function sizeFrames() {
   document.querySelectorAll('.frame').forEach(f => {
-    const [w, h] = DEVICE[f.dataset.device] || DEVICE.phone, s = f.clientWidth / w;
-    if (!f.firstChild) { const fr = document.createElement('iframe'); fr.src = f.dataset.src; fr.width = w; fr.height = h; f.append(fr); }
+    const [w, h] = DEVICE[f.dataset.device] || DEVICE.phone;
+    const s = f.clientWidth / w;
+    if (!f.firstChild) {
+      const fr = document.createElement('iframe');
+      fr.src = f.dataset.src; fr.width = w; fr.height = h;
+      if (f.closest('.shot')) fr.tabIndex = -1;
+      f.append(fr);
+    }
     f.style.height = (h * s) + 'px'; f.firstChild.style.transform = 'scale(' + s + ')';
     sizeMarks(f.closest('.vis').id, h / w);
   });
 }
 function layout() {
-  sizeFrames(); fillTexts();
-  document.querySelectorAll('.vis img').forEach(img => { if (img.complete && img.naturalWidth) img.onload(); });
+  sizeFrames();
+  document.querySelectorAll('.vis img, img[data-crop]').forEach(img => { if (img.complete && img.naturalWidth) sizeImage(img); });
 }
 
 // Arrows: a numbered badge in the gutter beside the picture, a thin line to a ring round the target,
@@ -267,6 +377,8 @@ const markSide = m => /e/.test(m.tail || '') ? 'r' : /w/.test(m.tail || '') ? 'l
 function sizeMarks(id, ratio) {
   const el = document.getElementById(id); if (!el || !VIS[id]) return;
   const { v, first } = VIS[id]; if (!(v.marks || []).length) return;
+  const focus = Number(el.closest('article, dialog').dataset.focus);
+  el.classList.toggle('dim', !!focus);
   const W = 1000, H = W * ratio, px = W / (el.clientWidth || 300); // viewBox units per CSS pixel
   const r = 11 * px, ring = 13 * px, sw = 1.5 * px;
   const ms = v.marks.map((m, i) => ({ m, n: first + i, side: markSide(m), tx: m.x / 100 * W, ty: m.y / 100 * H }));
@@ -292,7 +404,6 @@ function sizeMarks(id, ratio) {
       '<text x="' + cx + '" y="' + cy + '" fill="#fff" font-family="ui-monospace,monospace" font-weight="800" font-size="' + r * 1.1 + '" text-anchor="middle" dominant-baseline="central">' + n + '</text></g>';
   });
   el.querySelector('svg.marks').outerHTML = s + '</svg>';
-  el.classList.toggle('dim', focus > 0);
 }
 
 // The notes for one visual's arrows, numbered from `first`; click one to highlight its arrow.
@@ -300,7 +411,7 @@ function notes(v, first) {
   const ms = v.marks || []; if (!ms.length) return '';
   return '<ol class="notes">' + ms.map((m, i) => {
     const n = first + i, tag = tagOf(m);
-    return '<li class="' + (focus === n ? 'on' : '') + '" onclick="setFocus(' + n + ')"><span class="n" style="background:var(--' + tag + ')">' + n +
+    return '<li data-n="' + n + '" onclick="focusMark(this)"><span class="n" style="background:var(--' + tag + ')">' + n +
       '</span><span><span class="tag" style="color:var(--' + tag + ')">' + tag + '</span> ' + esc(m.text) + '</span></li>';
   }).join('') + '</ol>';
 }
@@ -311,25 +422,25 @@ const textKind = f => /^(md|markdown)$/.test(ext(f)) ? 'md' : /^(csv|tsv|json)$/
 const isNum = v => v != null && String(v).trim() !== '' && !isNaN(+v);
 // Marks on a text visual by line: { line: [[mark number, tag], …] }, numbered from `first`.
 function markMap(v, first) { const m = {}; (v.marks || []).forEach((k, i) => (m[k.line] ||= []).push([first + i, tagOf(k)])); return m; }
-const badges = (mm, line) => (mm[line] || []).map(([n, tag]) => '<span class="b' + (focus === n ? ' on' : '') + '" style="background:var(--' + tag +
-  ')" onclick="event.stopPropagation(); setFocus(' + n + ')">' + n + '</span>').join('');
+const badges = (mm, line) => (mm[line] || []).map(([n, tag]) => '<span class="b" data-n="' + n +
+  '" onclick="event.stopPropagation(); focusMark(this)" style="background:var(--' + tag + ')">' + n + '</span>').join('');
 
-// Fetched texts by URL. Drawing is synchronous once a text is here, so a re-render (pick, arrow focus) keeps the scroll position.
+// Fetch the files needed for text visuals once when opening the feed.
 const TXT = {};
 function need(urls) {
   const miss = urls.filter(u => !(u in TXT));
   return miss.length ? Promise.all(miss.map(u => fetch(u).then(r => r.ok ? r.text() : Promise.reject(new Error(u + ': HTTP ' + r.status))).then(t => { TXT[u] = t; }))) : null;
 }
 const diffUrl = (a, b, by) => 'diff?by=' + by + '&a=' + encodeURIComponent(a) + '&b=' + encodeURIComponent(b);
-function fillTexts() {
-  document.querySelectorAll('.txt[id]').forEach(el => {
+function fillTexts(article) {
+  return Promise.all(Array.from(article.querySelectorAll('.txt[id]'), el => {
     const s = VIS[el.id]; if (!s) return;
     const kind = textKind((s.after || s.v).file);
     const urls = !s.after ? [enc(s.v.file)] : kind === 'table' ? [enc(s.before.file), enc(s.after.file)] : [diffUrl(s.before.file, s.after.file, kind === 'md' ? 'words' : 'lines')];
     const fail = e => { el.innerHTML = '<div class="meta">' + esc(e.message) + '</div>'; };
     const draw = () => { try { el.innerHTML = s.after ? diffView(s.before, s.after, urls) : fileView(s.v, s.first, TXT[urls[0]]); } catch (e) { fail(e); } };
-    const p = need(urls); if (p) p.then(draw, fail); else draw();
-  });
+    const p = need(urls); if (p) return p.then(draw, fail); draw();
+  }));
 }
 
 function fileView(v, first, text) {
@@ -539,105 +650,188 @@ function cellDiff(a, b, mb, ma) {
     newCols.length && 'new columns: ' + newCols.map(esc).join(', '), oldCols.length && 'dropped columns: ' + oldCols.map(esc).join(', ')].filter(Boolean).join(' · ') + '</div>';
 }
 
-function renderNav() {
-  const N = R.blocks.length, nav = document.getElementById('nav');
-  nav.innerHTML =
-    '<div class="pg"><button onclick="go(cur - 1)" aria-label="Previous">‹</button><b>' + (cur < N ? (cur + 1) + ' / ' + N : '✓') + '</b>' +
-    '<button onclick="go(cur + 1)" aria-label="Next">›</button></div><div class="dots">' + R.blocks.map((b, i) =>
-      '<button class="dot' + (i === cur ? ' cur' : '') + (picks[i + 1] ? ' done' : suggest(i) ? ' sug' : '') + '" onclick="go(' + i + ')" title="' +
-      (i + 1) + ' ' + esc(b.title) + (picks[i + 1] ? ' – ' + picks[i + 1] : '') + '" aria-label="Block ' + (i + 1) + '"></button>').join('') +
-    '</div><button class="rev' + (cur === N ? ' cur' : '') + '" onclick="go(' + N + ')">Review</button><span class="saved ' + saveMsg.cls + '" id="saved">' + saveMsg.text + '</span>';
-  fitNav();
-}
-// Measure the dots in one row beside the pager; if they overflow, give them their own row.
-function fitNav() {
-  const nav = document.getElementById('nav'), d = nav.querySelector('.dots'); if (!d) return;
-  nav.classList.remove('many'); nav.classList.toggle('many', d.scrollWidth > d.clientWidth);
+// Labels follow the block's role. A PR always gets an explicit risk status.
+const flags = {
+  none: ['No risk', 'M12 3l8 3v6q0 6-8 10-8-4-8-10V6z M8.5 12l2.5 2.5 5-5'],
+  risk: ['Risk', 'M12 3L1.5 21h21z M12 9v5m0 3v.2'],
+  unknown: ['Risk unknown', 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M9 9a3 3 0 1 1 4.5 2.6Q12 12 12 14m0 3v.1'],
+  mock: ['Mock', 'M3 5h7v14H3z M14 5h7v14h-7z'],
+  question: ['Open question', 'M4 4h16v13H9l-5 4z M8 9h8m-8 4h5'],
+  info: ['Info', 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 11v5m0-9v.1']
+};
+function flag(b) {
+  const pr = b.pr || b.risk || b.kind === 'compare';
+  const type = pr ? (['none','risk'].includes(b.risk) ? b.risk : 'unknown') : b.kind === 'pick' ? 'mock' : b.kind;
+  const [name, path] = flags[type];
+  return '<span class="flag ' + type + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + path + '"/></svg>' + name + '</span>';
 }
 
-function render() {
-  renderNav();
-  const m = document.getElementById('m');
-  history.replaceState(null, '', '#' + (cur + 1));
-  if (cur === R.blocks.length) {
+function choices(b, i) {
+  if (!b.options?.length) return '';
+  return '<div class="choices" role="group" aria-label="' + esc(b.title) + '">' + b.options.map((o, j) => {
+    const l = L(j), picked = picks[i + 1] === l;
+    return '<button class="choice' + (picked ? ' on' : suggest(i) === l ? ' sug' : '') + '" aria-pressed="' + picked +
+      '" onclick="pick(' + i + ',\'' + l + '\')"><span class="radio"></span><span><b>' + l + ' · ' + esc(o.name) + '</b>' +
+      (o.desc && b.kind !== 'pick' ? '<small>' + rich(o.desc) + '</small>' : '') + '</span></button>';
+  }).join('') + '</div>';
+}
+
+function block(b, i) {
+  const k = i + 1, dev = DEVICE[b.device] ? b.device : 'phone', fit = dev === 'phone' ? ' phone' : ' wide';
+  const gut = blockMarks(b).length ? ' gut' : '';
+  const open = j => 'openImage(' + i + ',' + j + ')';
+  const rec = b.recommend && b.options?.[b.recommend.charCodeAt(0) - 65];
+  let body = '', n = 1;
+  if (b.kind === 'pick') {
+    body = '<div class="cards' + fit + gut + '">' + b.options.map((o, j) => {
+      const cap = L(j) + ' · ' + o.name;
+      const html = '<div>' + visual(o, dev, n, cap, o.file ? '' : open(j)) +
+        (o.desc ? '<small class="muted">' + rich(o.desc) + '</small>' : '') + notes(o, n) + '</div>';
+      n += (o.marks || []).length; return html;
+    }).join('') + '</div>';
+  } else if (b.kind === 'compare') {
+    const afterFirst = 1 + (b.before.marks || []).length;
+    if (b.before.file) {
+      const id = 'diff' + k;
+      VIS[id] = { before: b.before, after: b.after };
+      body = '<div class="txt" id="' + id + '"><div class="meta">Loading diff…</div></div>';
+    } else {
+      // Align both crops on the same change. Unmarked phone shots default to the footer.
+      const crop = b.after.marks?.[0] ?? b.before.marks?.[0] ?? { x: 50, y: dev === 'phone' ? 100 : 50 };
+      body = '<div class="cmp' + fit + (b.before.src || b.after.src ? gut : '') + '">' +
+        visual(b.before, dev, 1, b.before.label || 'Before', open(0), crop) +
+        visual(b.after, dev, afterFirst, b.after.label || 'After', open(1), crop) + '</div>';
+    }
+    body += notes(b.before, 1) + notes(b.after, afterFirst);
+  } else {
+    if (b.body) body = '<div class="detail">' + b.body + '</div>';
+    if (b.visual) body += '<div class="solo' + (b.visual.file ? '' : fit) + gut + '">' +
+      visual(b.visual, dev, 1, b.visual.label, b.visual.file ? '' : open(0)) + notes(b.visual, 1) + '</div>';
+  }
+  const head = b.commit || b.after?.commit || b.visual?.commit || R.commit;
+  return '<article data-i="' + i + '"><div class="copy"><div class="by"><b>' + String(k).padStart(2, '0') + '</b>' +
+    '<span>' + esc(b.pr || R.project) + (head ? ' · <span class="stamp" title="' + esc(head) + '">' + esc(String(head).slice(0, 8)) + '</span>' : '') +
+    '</span>' + flag(b) + '</div>' +
+    (changed.has(k) ? '<div class="change">Changed since review</div>' : '') +
+    '<h2>' + esc(b.title) + '</h2>' + (b.question ? '<div class="q muted">' + rich(b.question) + '</div>' : '') +
+    '</div><div class="view">' + body + '</div><div class="actions">' +
+    (rec ? '<div class="call"><span class="star">★ ' + esc(b.recommend) + ' · ' + esc(rec.name) + '</span> ' + rich(b.why) + '</div>' : '') +
+    choices(b, i) + '<div class="end"><details' + (noteText[k] ? ' open' : '') + '><summary>✎ Add note</summary>' +
+    '<textarea aria-label="Note for block ' + k + '" rows="2" placeholder="Note for the agent" oninput="setNote(' + k + ',this.value)">' +
+    esc(noteText[k]) + '</textarea></details><button aria-pressed="' + later.has(k) + '" onclick="markLater(' + k + ',this)">⚑ Mark for later</button></div></div></article>';
+}
+
+function markLater(k, button) {
+  if (later.has(k)) later.delete(k); else later.add(k);
+  button.setAttribute('aria-pressed', later.has(k)); remember();
+}
+
+function updateProgress() {
+  const total = R.blocks.filter(b => b.options?.length).length;
+  const count = R.blocks.filter((b, i) => b.options?.length && picks[i + 1] && !changed.has(i + 1)).length;
+  const progress = document.getElementById('progress');
+  progress.style.minWidth = (String(total).length * 2 + 4) + 'ch';
+  progress.textContent = count + ' of ' + total;
+  document.getElementById('next').textContent = count === total ? 'Review →' : 'Next open →';
+}
+
+// Jump only on request. Start after the current block, then wrap to earlier open decisions.
+function nextOpen() {
+  for (let step = 1; step <= articles.length; step++) {
+    const i = (cur + step) % articles.length;
+    if (R.blocks[i].options?.length && (!picks[i + 1] || changed.has(i + 1))) return go(i);
+  }
+  showReview();
+}
+
+// Keep the full images in the same grid cell. Switching sides or picking never replaces the media.
+function openImage(i, j) {
+  navigation++;
+  const b = R.blocks[i], pair = b.kind === 'compare';
+  const media = pair ? [b.before, b.after] : [b.kind === 'pick' ? b.options[j] : b.visual];
+  const device = b.device || 'phone';
+  viewer.dataset.i = i;
+  viewer.dataset.focus = articles[i].dataset.focus || 0;
+  const first = b.kind === 'pick' ? 1 + b.options.slice(0, j).reduce((n, o) => n + (o.marks || []).length, 0) : 1;
+  viewer.innerHTML = '<div class="pane ' + esc(device) + (media.some(v => v.marks?.length) ? ' gut' : '') + '">' +
+    media.map((v, side) => visual(v, device, side ? 1 + (b.before.marks || []).length : first) +
+      (v.commit ? '<span class="stamp">' + esc(v.commit) + '</span>' : '')).join('') +
+    '</div><div class="dock">' + choices(b, i) + '<div class="tabs">' +
+    (pair ? '<button onclick="switchSide(0)">Before</button><button onclick="switchSide(1)">After</button>' : '') +
+    '<button class="close" onclick="viewer.close()">Close</button></div></div>';
+  viewer.showModal();
+  switchSide(pair ? j : 0);
+  layout();
+}
+
+function switchSide(side) {
+  const pane = viewer.querySelector('.pane'), top = pane.scrollTop;
+  viewer.querySelectorAll('.fig').forEach((el, j) => {
+    el.classList.toggle('inactive', j !== side);
+    const stamp = el.nextElementSibling;
+    if (stamp?.classList.contains('stamp')) stamp.hidden = j !== side;
+  });
+  pane.scrollTop = top; // The browser clamps the offset to the active image's height.
+  viewer.querySelectorAll('.tabs button:not(.close)').forEach((el, j) => el.setAttribute('aria-pressed', j === side));
+}
+viewer.onclose = () => {
+  viewer.querySelectorAll('.vis').forEach(el => delete VIS[el.id]);
+  document.getElementById('nav').append(saved);
+  viewer.replaceChildren();
+};
+
+function showReview() {
+  navigation++;
+  flushNote();
+  renderReview();
+  if (!review.open) review.showModal();
+}
+function renderReview() {
+    const m = review.querySelector('.pane');
+    const outdated = R.blocks.findIndex((b, i) => b.options?.length && changed.has(i + 1));
     const open = R.blocks.filter((b, i) => suggest(i)).length, signoff = isSignoff() && open;
     const unpicked = R.blocks.filter((b, i) => b.options && b.options.length && !picks[i + 1] && !suggest(i)).length;
     m.innerHTML = '<h1>' + esc(R.title) + ' <span class="muted" style="font-size:15px;font-weight:400">' + esc(R.commit) + '</span></h1><table class="rev">' + R.blocks.map((b, i) => {
       const p = picks[i + 1], s = suggest(i), o = (p || s) && b.options ? b.options[(p || s).charCodeAt(0) - 65] : null;
-      return '<tr><td><b>' + (i + 1) + '</b></td><td><a href="#' + (i + 1) + '" onclick="go(' + i + ');return false">' + esc(b.title) + '</a>' +
+      return '<tr><td><b>' + (i + 1) + '</b></td><td><a href="#' + (i + 1) + '" onclick="go(' + i + ');return false">' + esc(b.title) + '</a><br>' + flag(b) +
+        (later.has(i + 1) ? ' <b>⚑ Later</b>' : '') + (changed.has(i + 1) ? '<div class="change">Changed since review</div>' : '') +
         (noteText[i + 1] ? '<div class="rnote">' + esc(noteText[i + 1]) + '</div>' : '') + '</td><td>' +
         (o && p ? '<b>' + p + '</b> ' + esc(o.name) + (b.recommend === p ? ' <span class="star">★</span>' : '')
           : o ? '<span class="muted">(' + s + ') ' + esc(o.name) + ' ★ – suggested, not saved</span>'
           : b.options ? '<span class="muted">–</span>' : '<span class="muted">info</span>') + '</td></tr>';
     }).join('') + '</table>' +
       (open && !signoff ? '<button class="confirm alt" onclick="confirmAll()">Confirm ' + open + ' suggested pick' + (open > 1 ? 's' : '') + '</button>' : '') +
+      (outdated >= 0 ? '<button class="confirm" onclick="go(' + outdated + ')">Review changes</button><p>Pick again on changed blocks before sending.</p>' :
       '<button class="confirm" onclick="sendRound(' + !!signoff + ')">' + (signoff ? 'Confirm and send' : sentAt ? 'Send again' : 'Send to agent') + '</button>' +
       '<p class="reply muted">' + (sentAt ? 'Sent ✓ ' + esc(sentAt.slice(11, 16)) + ' – the agent has your answer. Changed something? Send again.'
         : 'Picks and notes save as you go. Tap ' + (signoff ? 'Confirm and send' : 'Send') + ' when you are done – the agent is waiting for it.' +
-          (unpicked ? ' ' + unpicked + ' block' + (unpicked > 1 ? 's have' : ' has') + ' no pick yet.' : '')) + '</p>' + keys(false);
-    return;
-  }
-  const b = R.blocks[cur], dev = DEVICE[b.device] ? b.device : 'phone', wide = dev !== 'phone', fit = wide ? ' wide' : ' phone';
-  const gut = blockMarks(b).length ? ' gut' : '';
-  const note = '<div class="notebox"><label for="note">Note for the agent (optional)</label><textarea id="note" rows="2" oninput="setNote(this.value)">' +
-    esc(noteText[cur + 1] || '') + '</textarea></div>';
-  let body = '', n = 1;
-  if (b.kind === 'pick') {
-    body = note + '<div class="cards' + fit + gut + '">' + b.options.map((o, i) => {
-      const html = '<div class="card' + state(L(i)) + '"><button class="pickarea" aria-pressed="' + (picks[cur + 1] === L(i)) + '" onclick="pick(\'' + L(i) + '\')">' +
-        '<span class="hd"><span class="radio"></span><b>' + L(i) + ' · ' + esc(o.name) + '</b>' + (b.recommend === L(i) ? '<span class="rec">★ recommended</span>' : '') + '</span>' +
-        (o.desc ? '<small class="muted">' + rich(o.desc) + '</small>' : '') + visual(o, dev, '', n) + '</button>' + notes(o, n) + '</div>';
-      n += (o.marks || []).length; return html;
-    }).join('') + '</div>';
-  } else {
-    const choices = b.options && b.options.length ? '<div class="choices" role="group">' + b.options.map((o, i) =>
-      '<button class="choice' + state(L(i)) + '" aria-pressed="' + (picks[cur + 1] === L(i)) + '" onclick="pick(\'' + L(i) + '\')"><span class="radio"></span><span><b>' + L(i) + ' · ' + esc(o.name) + '</b>' +
-      (b.recommend === L(i) ? ' <span class="star">★</span>' : '') + (o.desc ? '<small>' + rich(o.desc) + '</small>' : '') + '</span></button>').join('') + '</div>' : '';
-    if (b.kind === 'compare' && b.before.file) {
-      // Two text files: one diff view, the arrows of both sides listed below it.
-      const id = 'v' + Math.random().toString(36).slice(2), nb = (b.before.marks || []).length;
-      VIS[id] = { before: b.before, after: b.after };
-      body = choices + note + '<div class="txt" id="' + id + '"><div class="meta">Loading diff…</div></div>' + notes(b.before, 1) + notes(b.after, 1 + nb);
-    } else if (b.kind === 'compare') {
-      const nb = (b.before.marks || []).length;
-      const sides = [['before', b.before, 1], ['after', b.after, 1 + nb]];
-      const shown = view === 1 ? [sides[1]] : view === 2 ? [sides[0]] : sides;
-      body = choices + note + '<div class="cmp' + (view ? ' single' : '') + fit + gut + '">' +
-        shown.map(([side, v, f]) => '<div>' + visual(v, dev, v.label || side, f) + notes(v, f) + '</div>').join('') + '</div>';
-    } else {
-      const vis = b.visual ? '<div class="solo' + (b.visual.file ? ' wide' : fit) + gut + '">' + visual(b.visual, dev, '', 1) + notes(b.visual, 1) + '</div>' : '';
-      body = b.kind === 'info' ? '<div class="info">' + (b.body || '') + '</div>' + vis + choices + note : choices + note + vis;
-    }
-  }
-  const rec = b.recommend && b.options ? b.options[b.recommend.charCodeAt(0) - 65] : null;
-  m.innerHTML = '<h1>' + esc(b.title) + '</h1>' + (b.question ? '<div class="q muted">' + rich(b.question) + '</div>' : '<div class="q"></div>') +
-    (rec ? '<div class="call"><span class="star">★ Recommended: ' + esc(b.recommend) + ' ' + esc(rec.name) + '.</span> ' + rich(b.why) + '</div>' : '') +
-    (suggest(cur) ? '<p class="muted" style="margin:-8px 0 14px">' + suggest(cur) + ' is suggested. Confirm all suggestions on the Review page, or pick here.</p>' : '') +
-    body + keys(b.kind === 'compare' && !b.before.file);
-  layout();
+          (unpicked ? ' ' + unpicked + ' block' + (unpicked > 1 ? 's have' : ' has') + ' no pick yet.' : '')) + '</p>');
 }
 
-function keys(cmp) {
+function keys() {
   return '<div class="keys"><span><kbd>←</kbd><kbd>→</kbd> blocks</span><span><kbd>1</kbd>–<kbd>9</kbd> jump</span><span><kbd>A</kbd>–<kbd>E</kbd> pick</span>' +
-    '<span><kbd>↑</kbd><kbd>↓</kbd> step arrows</span><span><kbd>H</kbd> arrows on/off · hover an image to hide its arrows</span>' + (cmp ? '<span><kbd>F</kbd> ' + ['side by side', 'after', 'before'][view] + '</span>' : '') + '</div>';
+    '<span><kbd>↑</kbd><kbd>↓</kbd> step arrows</span><span><kbd>H</kbd> arrows on/off · hover an image to hide its arrows</span>' + '<span><kbd>F</kbd> after / before / both</span></div>';
 }
 
 // Picks and notes save as per-block patches ({"3": "B"}, null clears), one request at a time, so two open tabs
 // overwrite each other only on the same block. A failed patch stays queued and goes out again with the next save.
 // Only the latest save sets the status, so «saved ✓» never shows while a newer change is still queued.
-// «saved ✓» fades out after 1.5 s; an error stays until the next good save. renderNav redraws the pill from saveMsg.
+// «saved ✓» fades out after 1.5 s; an error stays until the next good save.
 const queued = { picks: {}, notes: {} }, failed = { picks: false, notes: false };
 const hdrs = () => ({ 'Content-Type': 'application/json', 'X-Round-Rev': REV });
 let stale = false; // the server answered 409: the agent changed the round since this tab loaded it
-let saving = Promise.resolve(), saveSeq = 0, saveMsg = { text: '', cls: '' }, saveTimer = 0;
+const saved = document.getElementById('saved');
+let saving = Promise.resolve(), saveSeq = 0, saveTimer = 0;
 function showStatus(text, cls) {
-  saveMsg = { text, cls }; clearTimeout(saveTimer);
-  const s = document.getElementById('saved'); if (s) { s.textContent = text; s.className = 'saved ' + cls; }
+  clearTimeout(saveTimer);
+  saved.textContent = text; saved.className = 'saved ' + cls;
+  (document.querySelector('dialog[open]') || document.getElementById('nav')).append(saved);
 }
+review.onclose = () => document.getElementById('nav').append(saved);
 function save(kind, patch) {
   Object.assign(queued[kind], patch);
   const n = ++saveSeq;
-  if (!saveMsg.cls.includes('err')) showStatus('saving…', 'show'); // a retry keeps the error up until it succeeds
+  if (!saved.classList.contains('err')) showStatus('saving…', 'show'); // a retry keeps the error up until it succeeds
   saving = saving.then(async () => {
     for (const k of ['picks', 'notes']) {
       const body = queued[k]; if (!Object.keys(body).length) continue;
@@ -661,46 +855,122 @@ function sendRound(confirm) {
   (confirm ? confirmAll() : save('picks', {})).then(() => {
     if (failed.picks || failed.notes) throw new Error('not saved');
     return fetch('done', { method: 'POST', headers: hdrs(), body: '{}' });
-  }).then(r => { if (r.status === 409) stale = true; if (!r.ok) throw new Error('not sent'); return fetch('done'); }).then(r => r.json()).then(d => { sentAt = d.at; render(); })
+  }).then(r => { if (r.status === 409) stale = true; if (!r.ok) throw new Error('not sent'); return fetch('done'); }).then(r => r.json()).then(d => { sentAt = d.at; renderReview(); })
     .catch(() => showStatus(stale ? 'round changed – reload!' : 'not sent!', 'show err'));
 }
 // Notes save 600 ms after the last key, and at once on a block switch or when the page goes away.
 let noteTimer = 0; const noteDirty = new Set();
-function setNote(v) { if (v.trim()) noteText[cur + 1] = v; else delete noteText[cur + 1]; noteDirty.add(cur + 1); clearTimeout(noteTimer); noteTimer = setTimeout(flushNote, 600); }
+function setNote(k, v) {
+  if (v.trim()) noteText[k] = v; else delete noteText[k];
+  noteDirty.add(k); clearTimeout(noteTimer); noteTimer = setTimeout(flushNote, 600);
+}
 function flushNote() {
   clearTimeout(noteTimer); noteTimer = 0; if (!noteDirty.size) return;
   const patch = {}; noteDirty.forEach(k => { patch[k] = noteText[k] || null; }); noteDirty.clear(); save('notes', patch);
 }
 addEventListener('pagehide', flushNote);
-function pick(letter) {
-  const k = cur + 1; if (picks[k] === letter) delete picks[k]; else picks[k] = letter;
-  const y = scrollY; render(); scrollTo(0, y); save('picks', { [k]: picks[k] || null });
+// Update only the controls. Replacing the feed would reset mocks, folded lines and the scroll position.
+function pick(i, letter) {
+  const k = i + 1;
+  if (picks[k] === letter && !changed.has(k)) delete picks[k]; else picks[k] = letter;
+  changed.delete(k);
+  const status = articles[i].querySelector('.change');
+  if (status) status.textContent = 'Reviewed again';
+  updateChoices(i);
+  updateProgress();
+  save('picks', { [k]: picks[k] || null });
 }
-// push = false when Back/Forward already moved the history (hashchange); otherwise every block switch is one history entry.
-function go(i, push = true) {
+
+function updateChoices(i) {
+  const roots = [articles[i]];
+  if (viewer.open && +viewer.dataset.i === i) roots.push(viewer);
+  roots.forEach(root => root.querySelectorAll('.choices .choice').forEach((button, j) => {
+    const picked = picks[i + 1] === L(j);
+    button.classList.toggle('on', picked);
+    button.classList.toggle('sug', suggest(i) === L(j));
+    button.setAttribute('aria-pressed', picked);
+  }));
+}
+
+// The block under the header owns keyboard shortcuts. A direct #N link overrides resume.
+let positionTimer, jumpY, navigation = 0;
+// A late image can cause a scroll event without any input from the reviewer.
+for (const event of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
+  addEventListener(event, () => navigation++, { passive: true, capture: true });
+}
+function track() {
+  // At the end of a round, a short block cannot scroll all the way to the header.
+  // Chromium can adjust the bottom position as it unloads embedded frames.
+  if (jumpY === undefined || Math.abs(scrollY - jumpY) > 4) {
+    jumpY = undefined;
+    const top = document.getElementById('nav').offsetHeight + 2;
+    cur = Math.max(0, articles.findLastIndex(a => a.getBoundingClientRect().top <= top));
+  }
+  clearTimeout(positionTimer); positionTimer = setTimeout(remember, 150);
+}
+// Include the destination so the browser can scroll it to the header even at the end of the feed.
+async function go(i, push = true, top = null) {
+  if (review.open) review.close();
+  if (viewer.open) viewer.close();
   flushNote();
-  cur = Math.max(0, Math.min(i, R.blocks.length)); focus = 0; view = 0;
-  if (push && location.hash !== '#' + (cur + 1)) history.pushState(null, '', '#' + (cur + 1));
-  render(); scrollTo(0, 0);
+  i = Math.max(0, Math.min(i, articles.length));
+  if (i === articles.length) return showReview();
+  const request = ++navigation, startY = scrollY;
+  await Promise.all(ready.slice(0, i + 1));
+  // Also respect a scroll away from the top during initial restoration (e.g. assistive navigation).
+  if (request !== navigation || (!push && startY === 0 && scrollY > 0)) return;
+  if (push && location.hash !== '#' + (i + 1)) history.pushState(null, '', '#' + (i + 1));
+  if (top === null) articles[i].scrollIntoView();
+  else scrollBy(0, articles[i].getBoundingClientRect().top - top);
+  cur = i; jumpY = scrollY;
+  remember();
 }
-function setFocus(n) {
-  const max = blockMarks(R.blocks[cur] || {}).length; if (!max) return;
-  focus = (n + max + 1) % (max + 1); const y = scrollY; render(); scrollTo(0, y);
+
+// Mark numbers restart in every block.
+function setFocus(i, n) {
+  const max = blockMarks(R.blocks[i]).length; if (!max) return;
+  const focus = (n + max + 1) % (max + 1);
+  const a = articles[i];
+  if (a.querySelector('.cmp') && focus) {
+    const side = focus <= (R.blocks[i].before.marks || []).length ? 0 : 1;
+    if (viewer.open) switchSide(side); else openImage(i, side);
+  }
+  for (const root of viewer.open ? [a, viewer] : [a]) {
+    root.dataset.focus = focus;
+    root.querySelectorAll('[data-n]').forEach(el => el.classList.toggle('on', +el.dataset.n === focus));
+    root.querySelectorAll('.vis').forEach(el => el.classList.toggle('dim', !!focus));
+  }
+  centerMark();
+}
+// An image can finish loading after the reviewer switches sides or selects another mark.
+function centerMark(img) {
+  const active = viewer.querySelector('.fig:not(.inactive)');
+  if (!viewer.open || !active || (img && !active.contains(img))) return;
+  active.querySelector('.mark.on')?.scrollIntoView({ block: 'center' });
+}
+function focusMark(mark) {
+  setFocus(+mark.closest('article').dataset.i, +mark.dataset.n);
 }
 
 addEventListener('keydown', e => {
   if (!R || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('textarea, input, select')) return;
-  const b = R.blocks[cur], k = e.key;
-  if ((k === 'Enter' || k === ' ') && e.target.closest('button, a, input, textarea, select')) return;
-  if (k === 'ArrowRight' || k === 'Enter') go(cur + 1);
+  const i = viewer.open ? +viewer.dataset.i : cur, b = R.blocks[i], k = e.key;
+  if ((k === 'Enter' || k === ' ') && e.target.closest('button, a, summary')) return;
+  if (review.open) return;
+  if (k === 'h' || k === ' ') document.body.classList.toggle('nomarks');
+  else if (/^[a-e]$/i.test(k) && b?.options?.[k.toUpperCase().charCodeAt(0) - 65]) pick(i, k.toUpperCase());
+  else if (k === 'f' && b?.kind === 'compare' && !b.before.file) {
+    if (!viewer.open) openImage(i, 1);
+    else if (viewer.querySelector('.tabs button').getAttribute('aria-pressed') === 'true') viewer.close();
+    else switchSide(0);
+  } else if (k === 'ArrowDown' || k === 'ArrowUp') {
+    if (!b || !blockMarks(b).length || (viewer.open && b.kind !== 'compare')) return;
+    setFocus(i, Number(articles[i].dataset.focus || 0) + (k === 'ArrowDown' ? 1 : -1));
+  } else if (viewer.open) return;
+  else if (k === 'ArrowRight' || k === 'Enter') go(cur + 1);
   else if (k === 'ArrowLeft') go(cur - 1);
-  else if (k === 'ArrowDown') setFocus(focus + 1);
-  else if (k === 'ArrowUp') setFocus(focus - 1);
   else if (/^[1-9]$/.test(k)) go(+k - 1);
-  else if (k === '0' || k === 'r') go(R.blocks.length);
-  else if (k === 'h' || k === ' ') document.body.classList.toggle('nomarks');
-  else if (k === 'f' && b && b.kind === 'compare') { view = (view + 1) % 3; render(); }
-  else if (/^[a-e]$/i.test(k) && b && b.options && b.options[k.toUpperCase().charCodeAt(0) - 65]) pick(k.toUpperCase());
+  else if (k === '0' || k === 'r') showReview();
   else return;
   e.preventDefault();
 });
@@ -708,12 +978,11 @@ addEventListener('keydown', e => {
 let tx0 = null;
 addEventListener('touchstart', e => { tx0 = [e.touches[0].clientX, e.touches[0].clientY]; }, { passive: true });
 addEventListener('touchend', e => {
-  if (!tx0) return; const dx = e.changedTouches[0].clientX - tx0[0], dy = e.changedTouches[0].clientY - tx0[1];
+  if (!tx0 || viewer.open || review.open) return; const dx = e.changedTouches[0].clientX - tx0[0], dy = e.changedTouches[0].clientY - tx0[1];
   if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) go(cur + (dx < 0 ? 1 : -1));
 }, { passive: true });
-addEventListener('resize', () => { if (R) { layout(); fitNav(); } }); // arrow badges are sized in CSS pixels, so redraw them too
-// A typed or linked #<n>, and browser back/forward, switch the block (render() itself uses replaceState, which fires no hashchange).
-addEventListener('hashchange', () => { const i = +location.hash.slice(1) - 1; if (R && i >= 0 && i !== cur) go(i, false); });
+addEventListener('resize', () => { if (R) layout(); });
+addEventListener('hashchange', () => { if (R) go(+location.hash.slice(1) - 1, false); });
 // Touch has no hover: holding a finger on an image hides its arrows until release (the CSS turns off the iOS image preview).
 addEventListener('pointerdown', e => { const v = e.pointerType === 'touch' && e.target.closest('.vis'); if (v) v.classList.add('peek'); });
 ['pointerup', 'pointercancel'].forEach(t => addEventListener(t, () => document.querySelectorAll('.vis.peek').forEach(v => v.classList.remove('peek'))));

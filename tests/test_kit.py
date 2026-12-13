@@ -34,6 +34,13 @@ def test_demo_round_is_valid(rounds: Path) -> None:
     assert cli.check_round(rounds / "demo" / "tour") == ([], [])
 
 
+def test_risk_label_must_be_explicit(rounds: Path) -> None:
+    rdir = rounds / "demo" / "tour"
+    edit_spec(rdir, lambda s: s["blocks"][0].update(pr="demo #12", risk="low"))
+    errors, _ = cli.check_round(rdir)
+    assert errors == ["block 1: risk must be risk/none/unknown"]
+
+
 @pytest.mark.parametrize(
     ("change", "error"),
     [
@@ -133,6 +140,29 @@ def test_saves_are_per_block_patches_and_only_same_origin(rounds: Path, server: 
     assert json.loads((rounds / "demo" / "tour" / "picks.json").read_text()) == {"1": "A", "3": "A"}
     assert post(server + "picks", {"1": "C"}, **{"Sec-Fetch-Site": "cross-site"}) == 403
     assert post(server + "data/x.json", {}, **{"Sec-Fetch-Site": "same-site"}) == 403
+
+
+def test_changed_commits_follow_individual_picks(rounds: Path, server: str, capsys) -> None:
+    rdir = rounds / "demo" / "tour"
+    edit_spec(rdir, lambda s: s["blocks"][0]["after"].update(commit="first"))
+    edit_spec(rdir, lambda s: s["blocks"][1].update(commit="other"))
+    assert post(server + "picks", {"1": "A", "2": "B", "3": "A"}) == 200
+    assert post(server + "notes", {"1": "Review the timeout."}) == 200
+    edit_spec(rdir, lambda s: s.update(commit="next"))
+    edit_spec(rdir, lambda s: s["blocks"][0]["after"].update(commit="second"))
+    rev = urllib.request.urlopen(server + "round.json").headers["X-Round-Rev"]
+    assert post(server + "done", {}, **{"X-Round-Rev": rev}) == 409
+    assert not (rdir / "done.json").exists()
+    assert "1/6 picked" in cli.index_html()
+    cli.cmd_picks(type("A", (), {"dir": rdir}))
+    assert "1 Backend: retries in fetch(): –\n  note: Review the timeout.\n" in capsys.readouterr().out
+    with urllib.request.urlopen(server + "picks") as response:
+        assert response.headers["X-Round-Rev"] == rev
+        assert response.headers["X-Changed-Blocks"] == "1,3"
+        assert json.load(response) == {"1": "A", "2": "B", "3": "A"}
+    assert post(server + "picks", {"1": "A", "3": None}) == 200
+    assert not urllib.request.urlopen(server + "picks").headers.get("X-Changed-Blocks")
+    assert post(server + "done", {}) == 200
 
 
 def test_send_ends_decide_wait_with_what_was_sent(rounds: Path, server: str, capsys) -> None:

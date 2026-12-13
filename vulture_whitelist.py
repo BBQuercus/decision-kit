@@ -6,7 +6,7 @@ format  # Handler.log_message(format, *args): signature fixed by BaseHTTPRequest
 text, tag, tail, auto, line  # Mark
 img, src, file, label  # Visual
 desc  # Option
-question, recommend, why, options  # Block
+question, recommend, why, options, pr, risk  # Block
 blocks  # Round
 
 # BaseHTTPRequestHandler dispatches requests to these by name.

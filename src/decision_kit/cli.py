@@ -84,6 +84,9 @@ class Option(Visual, total=False):
 class Block(TypedDict):
     kind: Literal["pick", "question", "compare", "info"]
     title: str
+    pr: NotRequired[str]
+    risk: NotRequired[Literal["risk", "none", "unknown"]]
+    commit: NotRequired[str]  # head for this block in a round with several PRs
     question: NotRequired[str]
     device: NotRequired[Literal["phone", "tablet", "desktop"]]  # size HTML mocks render at; default phone
     recommend: NotRequired[str]  # option letter
@@ -227,6 +230,8 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
             continue
         if not b.get("title"):
             errors.append(f"{where}: needs 'title'")
+        if "risk" in b and b["risk"] not in ("risk", "none", "unknown"):
+            errors.append(f"{where}: risk must be risk/none/unknown")
         opts = b.get("options", [])
         if kind in ("pick", "question") and len(opts) < 2:
             errors.append(f"{where}: {kind} needs at least 2 options")
@@ -342,7 +347,10 @@ def cmd_check(a: argparse.Namespace) -> int:
 def cmd_picks(a: argparse.Namespace) -> int:
     rdir = Path(a.dir).resolve()
     spec: Round = json.loads((rdir / "round.json").read_text())
-    print(answer_text(spec, read_json(rdir / "picks.json"), read_json(rdir / "notes.json")), end="")
+    picks = read_json(rdir / "picks.json")
+    for k in changed_picks(rdir, spec, picks):
+        del picks[k]
+    print(answer_text(spec, picks, read_json(rdir / "notes.json")), end="")
     return 0
 
 
@@ -562,6 +570,24 @@ def cmd_shoot(a: argparse.Namespace) -> int:
     return 0
 
 
+def block_commits(spec: Round) -> dict[str, str]:
+    """Map each block to the head the reviewer sees, including rounds with several PRs."""
+    return {
+        str(n): b.get("commit")
+        or b.get("after", {}).get("commit")
+        or b.get("visual", {}).get("commit")
+        or spec["commit"]
+        for n, b in enumerate(spec["blocks"], 1)
+        if b.get("options")
+    }
+
+
+def changed_picks(rdir: Path, spec: Round, picks: dict[str, str]) -> list[str]:
+    """Check the recorded heads against the same spec used to display or send these picks."""
+    reviewed = read_json(inside(rdir, ".picked-commits.json"))
+    return [k for k, head in block_commits(spec).items() if k in picks and reviewed.get(k) and reviewed[k] != head]
+
+
 SAVE_LOCK = threading.Lock()  # one read-merge-write of picks.json / notes.json at a time
 PATCH_VALUE = {"picks": re.compile(r"[A-Z]"), "notes": re.compile(r".*", re.S)}
 
@@ -607,7 +633,14 @@ class Handler(BaseHTTPRequestHandler):
         if rest == "round.json":  # round_dir() made sure it resolves inside the round
             body = (rdir / "round.json").read_bytes()
             return self.send(200, body, "application/json", {"X-Round-Rev": round_rev(rdir, body)})
-        if rest in ("picks", "notes", "done"):
+        if rest == "picks":
+            with SAVE_LOCK:
+                body = (rdir / "round.json").read_bytes()
+                picks = read_json(inside(rdir, "picks.json"))
+                changed = changed_picks(rdir, json.loads(body), picks)
+                headers = {"X-Changed-Blocks": ",".join(changed), "X-Round-Rev": round_rev(rdir, body)}
+            return self.send(200, json.dumps(picks).encode(), "application/json", headers)
+        if rest in ("notes", "done"):
             p = inside(rdir, f"{rest}.json")
             return self.send(200, p.read_bytes() if p else b"{}", "application/json")
         if rest == "diff":
@@ -690,10 +723,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(HTTPStatus.CONFLICT, b"the round changed - reload the page", "text/plain")
             if rest == "done":  # the Send button: `decide wait` prints this snapshot; later autosaves do not count
                 picks, notes = read_json(inside(rdir, "picks.json")), read_json(inside(rdir, "notes.json"))
+                spec = json.loads(spec_bytes)
+                if changed_picks(rdir, spec, picks):
+                    return self.send(HTTPStatus.CONFLICT, b"review changed commits before sending", "text/plain")
                 sent = {
                     "at": dt.datetime.now().isoformat(timespec="seconds"),
                     "rev": rev,
-                    "answer": answer_text(json.loads(spec_bytes), picks, notes),
+                    "answer": answer_text(spec, picks, notes),
                 }
                 write_atomic(rdir / "done.json", json.dumps(sent, indent=1, ensure_ascii=False) + "\n")
                 return self.send(200, b"sent", "text/plain")
@@ -701,6 +737,12 @@ class Handler(BaseHTTPRequestHandler):
             merged = {**read_json(inside(rdir, f"{rest}.json")), **patch}
             merged = {k: v for k, v in sorted(merged.items(), key=lambda kv: int(kv[0])) if v and v.strip()}
             write_atomic(rdir / f"{rest}.json", json.dumps(merged, indent=1, ensure_ascii=False) + "\n")
+            if rest == "picks":
+                heads = block_commits(json.loads(spec_bytes))
+                reviewed = read_json(inside(rdir, ".picked-commits.json"))
+                # Legacy picks have no known head. Only a fresh pick can establish one.
+                commits = {k: heads.get(k) if k in patch else reviewed.get(k) for k in merged}
+                write_atomic(rdir / ".picked-commits.json", json.dumps(commits))
         self.send(200, b"saved", "text/plain")
 
     def log_message(self, format: str, *args: Any) -> None:
@@ -722,7 +764,8 @@ def index_html() -> str:
             spec: Round = json.loads(spec_path.read_text())
         except ValueError:
             continue
-        picked = len(read_json(inside(d, "picks.json")))
+        picks = read_json(inside(d, "picks.json"))
+        picked = len(picks) - len(changed_picks(d, spec, picks))
         decidable = sum(1 for b in spec.get("blocks", []) if b.get("options"))
         when = dt.datetime.fromtimestamp(spec_path.stat().st_mtime)
         done = read_json(inside(d, "done.json"))
