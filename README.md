@@ -67,9 +67,21 @@ decide wait ~/.decision-kit/rounds/shop/2026-12-04-retry-logic
 #     note: Cap the back-off at 4 s.
 ```
 
-On a phone, switch between the full-width Before and After images. Hold a picture to hide its marks. Swipe between blocks. On desktop, both images appear side by side. Click outside a panel or press `Esc` to close it.
+On a phone, switch between Before and After below the image. Swipe between blocks. On desktop, both images appear side by side. Open either picture to fit the whole image above the controls. Hover over it or hold a finger on it to hide its marks.
 
-The desktop shortcut bar shows the active block. Press `?` for the available keys. Use `←` and `→` to change blocks, `A`–`E` to pick, `↑` and `↓` to step through marks, `H` to toggle marks, `F` to compare images and `R` to review.
+The desktop shortcut bar shows the active block. Press `?` for the available keys.
+
+| Key | Action |
+| --- | --- |
+| `F` | Open After, then flip between Before and After. |
+| `←` / `→` | Move between blocks. The viewer stays open between image comparisons. |
+| `N` | Jump to the next open decision. |
+| `A`–`E` | Pick an answer without moving. |
+| `↑` / `↓`, `H` | Step through marks or toggle their visibility. |
+| `G` | Find another round. Type a name, use the arrows and press Enter. |
+| `R`, `Esc` | Review picks or close the current panel. |
+
+Switching rounds waits for your picks and notes to save. It never sends the round. Your browser remembers your place in each round.
 
 A round with «sign-off» in its title preselects the agent's recommendations. Tap «Confirm and send» to accept them.
 

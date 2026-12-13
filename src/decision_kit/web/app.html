@@ -41,10 +41,13 @@ main, .bar { max-width: 1050px; margin: auto; }
 .bar img { width: 32px; border-radius: 9px; }
 .bar .review { padding: 0 14px; background: var(--ink); color: var(--bg); border-radius: 12px; }
 #next { color: var(--ok); }
-#next:disabled { visibility: hidden; }
+#next:disabled, .step button:nth-child(2):disabled { visibility: hidden; }
 #progress { color: var(--muted); text-align: center; white-space: nowrap; }
-@media (max-width: 799px) { .bar strong, .bar .help { display: none; } }
-@media (max-width: 374px) { .bar .home span { display: none; } .bar { padding-inline: 8px; gap: 4px; } }
+@media (max-width: 799px) {
+  .bar strong, .bar .help, .bar kbd, .bar .home span { display: none; }
+  .bar { gap: 5px; padding-inline: 10px; }
+}
+@media (max-width: 374px) { .bar .review { padding-inline: 8px; } #progress { display: none; } }
 .saved { position: fixed; top: calc(var(--header) + 6px); right: var(--frame); padding: 3px 10px; border-radius: 999px;
   border: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: 12px; pointer-events: none; opacity: 0; }
 .saved.show { opacity: 1; }
@@ -108,6 +111,13 @@ footer { padding: 22px var(--frame) calc(40px + env(safe-area-inset-bottom)); }
 .vis { position: relative; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .gut .vis { margin-inline: var(--gut); }
 .vis img { display: block; width: 100%; height: auto; }
+/* The overlay and the image share one box, including when height limits the width. */
+.vis:has(img) { max-width: calc(max(120px, 100dvh - var(--header) - 144px) * var(--ratio)); margin-inline: auto; }
+@media (max-width: 799px) {
+  .cmp .vis:has(img) { max-width: calc(max(120px, 100dvh - var(--header) - 244px) * var(--ratio)); }
+}
+.gut .vis:has(img) { width: calc(100% - 2 * var(--gut)); }
+@media (hover: hover) and (pointer: fine) { .vis:has(img):hover svg.marks { opacity: 0; } }
 .vis .frame { position: relative; overflow: hidden; }
 .vis iframe { border: 0; transform-origin: 0 0; position: absolute; left: 0; top: 0; background: white; }
 .vis svg.marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
@@ -139,20 +149,48 @@ dialog[open] { display: flex; flex-direction: column; }
 .panel-head { justify-content: space-between; padding: 12px var(--frame) 0; }
 .panel-head button { width: 44px; height: 44px; border-radius: 50%; background: var(--hl); font-size: 24px; flex: none; }
 .pane { overflow: auto; overscroll-behavior: contain; padding: var(--frame); }
-.dock { flex: none; padding: 8px var(--frame) calc(8px + env(safe-area-inset-bottom)); }
 .tabs { justify-content: space-between; }
 .tabs button { min-height: 44px; padding: 0 12px; font-weight: 600; border-radius: 10px; }
-.tabs .close { margin-left: auto; }
-#viewer { width: min(100%, 1100px); background: var(--bg); }
-#viewer:has(.phone) { max-width: 480px; }
-#viewer .pane { flex: auto; padding: 0; display: grid; }
-#viewer .fig { grid-area: 1 / 1; align-self: center; width: 100%; }
-#viewer .fig.inactive { visibility: hidden; height: 0; overflow: hidden; }
-#viewer .choices { margin: 0 0 8px; max-height: 30dvh; overflow: auto; }
-#viewer .stamp { position: absolute; top: 6px; right: 10px; background: var(--bg); }
+#viewer { width: min(96%, 1280px); background: var(--bg); height: 92dvh; max-height: 92dvh; }
+#viewer:has(.phone) { max-width: 1000px; }
+#viewer[open] { display: grid; grid-template-columns: 300px minmax(0,1fr);
+  grid-template-rows: auto minmax(0,1fr) auto auto; gap: 10px 20px; padding: 12px 20px 0; }
+#viewer .panel-head { grid-column: 1 / -1; padding: 0; }
+#viewer .panel-head strong { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+#viewer .panel-head .rounds { margin-left: auto; width: auto; font-size: inherit; background: none; border-radius: 8px; }
+#viewer .pane { grid-area: 2 / 2; display: grid; grid-template: 100% / 100%; place-items: center; padding: 0; container-type: size; }
+#viewer .fig { grid-area: 1 / 1; width: 100%; }
+#viewer .fig.inactive { visibility: hidden; }
+#viewer .vis:has(img) { max-width: calc(100cqh * var(--ratio)); }
+#viewer .frame { margin: auto; }
+#viewer .tabs { grid-area: 3 / 2; justify-content: center; }
+#viewer .tabs button { min-width: 96px; }
+#viewer .controls { grid-area: 2 / 1 / 4; align-self: center; max-height: 100%; overflow: auto; }
+#viewer .choices { flex-direction: column; }
+#viewer .keys { grid-column: 1 / -1; margin-inline: -20px; }
+#viewer .stamp { position: absolute; top: 4px; right: 6px; max-width: 60%; overflow: hidden;
+  white-space: nowrap; text-overflow: ellipsis; background: var(--bg); }
+.step { display: flex; justify-content: space-between; gap: 6px; margin-top: 16px; }
+.step button { background: var(--card); min-height: 44px; padding-inline: 8px; border-radius: 10px; font-weight: 600; }
+.step button:disabled { opacity: .45; }
+.step button:nth-child(2) { color: var(--ok); }
 @media (max-width: 799px) {
   dialog { margin: auto auto 0; border-radius: 20px 20px 0 0; max-height: 88dvh; }
+  #viewer[open] { width: 100%; display: flex; gap: 6px; padding: 6px 10px max(6px, env(safe-area-inset-bottom)); }
+  #viewer .pane { flex: 1; width: 100%; min-height: 0; }
+  #viewer .controls { width: 100%; flex: none; }
+  #viewer .controls .q { display: none; }
+  #viewer .choices { flex-direction: row; max-height: 21dvh; margin: 0; overflow: auto; }
+  #viewer .step { margin-top: 6px; }
+  #viewer .tabs button { flex: 1; }
 }
+#rounds { width: min(100%, 580px); }
+#rounds input { font: inherit; font-size: 16px; color: inherit; background: var(--hl); padding: 12px;
+  border: none; border-radius: 10px; margin: 12px var(--frame) 0; min-width: 0; }
+#results { max-height: 55dvh; }
+#results button { display: grid; gap: 3px; width: 100%; text-align: left; padding: 12px; border-radius: 10px; }
+#results button[aria-selected=true] { background: var(--pick-bg); color: var(--ok); }
+#rounds .hint { margin: 0 var(--frame) 16px; }
 .notes { list-style: none; padding: 0; margin: 0; display: grid; gap: 2px; }
 .notes li { display: flex; gap: 8px; align-items: baseline; padding: 4px 6px; border-radius: 8px; cursor: pointer; }
 .notes li.on { background: var(--hl); }
@@ -165,7 +203,7 @@ dialog[open] { display: flex; flex-direction: column; }
 @media (min-width: 800px) {
   .keys { display: flex; justify-content: center; align-items: center; gap: clamp(8px, 1.8vw, 32px);
     background: var(--card); color: var(--muted); min-height: 56px; }
-  #keys { position: fixed; bottom: 0; inset-inline: 0; z-index: 3; }
+  #keys { position: fixed; bottom: 0; inset-inline: 0; z-index: 3; flex-wrap: wrap; gap: 6px min(1.4vw, 24px); }
   .keys button { min-height: 44px; }
   .keys span { white-space: nowrap; }
   dialog .keys { flex: none; flex-wrap: wrap; gap: 4px 12px; padding: 8px; }
@@ -238,10 +276,18 @@ table.tbl { border-collapse: collapse; width: 100%; font: 13px ui-monospace, "SF
   <button disabled class="home" aria-label="Feed" onclick="go(0)"><img src="../../../assets/icon-192.png" alt=""><span>Feed</span></button>
   <strong></strong><span id="progress"></span>
   <button disabled id="next" onclick="nextOpen()">Next open →</button>
+  <button disabled onclick="showRounds()">Rounds <kbd>G</kbd></button>
   <button disabled class="help" onclick="showHelp()">Shortcuts <kbd>?</kbd></button>
   <button disabled class="review" onclick="showReview()">Review</button>
 </div><span id="saved" class="saved" role="status"></span></nav>
 <dialog id="viewer" aria-label="Full image"></dialog>
+<dialog id="rounds" aria-label="Switch round">
+  <div class="panel-head"><h1>Switch round</h1><button aria-label="Close rounds" onclick="rounds.close()">×</button></div>
+  <input type="search" id="search" autofocus autocomplete="off" placeholder="Find a round…" aria-label="Find a round"
+    role="combobox" aria-expanded="true" aria-controls="results">
+  <div id="results" class="pane" role="listbox" aria-label="Rounds"></div>
+  <p class="hint muted">↑ ↓ Select　 Enter Open　 Esc Close</p>
+</dialog>
 <dialog id="review" aria-label="Review picks and notes">
   <div class="panel-head"><h1>Review picks</h1><button aria-label="Close review" onclick="review.close()">×</button></div>
   <div class="pane"></div>
@@ -270,9 +316,9 @@ const enc = f => String(f).split('/').map(encodeURIComponent).join('/');
 let R, REV = '', picksRev, picks = {}, noteText = {}, sentAt = null, cur = 0;
 const changed = new Set();
 const viewer = document.getElementById('viewer'), review = document.getElementById('review');
-const help = document.getElementById('help');
+const help = document.getElementById('help'), rounds = document.getElementById('rounds');
 // Only a press and release on the backdrop dismisses a panel. Dragging out keeps it open.
-for (const dialog of [viewer, review, help]) {
+for (const dialog of [viewer, review, help, rounds]) {
   const outside = e => {
     const r = dialog.getBoundingClientRect();
     return e.target === dialog && (e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom);
@@ -291,8 +337,10 @@ history.scrollRestoration = 'manual';
 
 // Save a position relative to the block so an earlier change need not lose the reader's place.
 function remember() {
-  if (!articles[cur]) return;
-  const position = { i: cur, top: articles[cur].getBoundingClientRect().top, later: [...later], hash: location.hash };
+  const i = activeBlock();
+  if (!articles[i]) return;
+  const top = viewer.open ? document.getElementById('nav').offsetHeight : articles[i].getBoundingClientRect().top;
+  const position = { i, top, later: [...later], hash: location.hash };
   try { localStorage.setItem(storageKey, JSON.stringify(position)); } catch {}
 }
 
@@ -371,7 +419,7 @@ function visual(v, device, firstMark, caption, open = '') {
   const id = 'v' + Math.random().toString(36).slice(2);
   VIS[id] = { v, first: firstMark };
   if (v.file) return start + '<div class="txt" id="' + id + '"><div class="meta">Loading ' + esc(v.file) + '…</div></div></figure>';
-  const media = v.img ? '<img src="' + src + '" alt="' + label + '" onload="sizeImage(this); centerMark(this)">'
+  const media = v.img ? '<img src="' + src + '" alt="' + label + '" onload="sizeImage(this)">'
     : '<div class="frame" data-src="' + src + '" data-device="' + device + '"></div>';
   const button = open && (v.img || v.name);
   return start + '<div class="vis" id="' + id + '">' +
@@ -381,14 +429,23 @@ function visual(v, device, firstMark, caption, open = '') {
 
 function sizeImage(img) {
   const el = img.closest('.vis');
+  if (!el || !img.naturalWidth) return;
+  el.style.setProperty('--ratio', img.naturalWidth / img.naturalHeight);
   sizeMarks(el.id, img.naturalHeight / img.naturalWidth);
 }
 
 // HTML mocks render at true device size, scaled to the column width.
-function sizeFrames() {
-  document.querySelectorAll('.frame').forEach(f => {
+function sizeFrames(root) {
+  root.querySelectorAll('.frame').forEach(f => {
     const [w, h] = DEVICE[f.dataset.device] || DEVICE.phone;
-    const s = f.clientWidth / w;
+    const pane = f.closest('#viewer .pane');
+    const vis = f.closest('.vis');
+    if (pane) {
+      vis.style.width = pane.classList.contains('gut') ? 'calc(100% - 2 * var(--gut))' : '100%';
+      vis.style.maxWidth = pane.clientHeight * w / h + 'px';
+      vis.style.marginInline = 'auto';
+    }
+    const s = vis.clientWidth / w;
     if (!f.firstChild) {
       const fr = document.createElement('iframe');
       fr.src = f.dataset.src; fr.width = w; fr.height = h;
@@ -396,12 +453,12 @@ function sizeFrames() {
       f.append(fr);
     }
     f.style.height = (h * s) + 'px'; f.firstChild.style.transform = 'scale(' + s + ')';
-    sizeMarks(f.closest('.vis').id, h / w);
+    sizeMarks(vis.id, h / w);
   });
 }
-function layout() {
-  sizeFrames();
-  document.querySelectorAll('.vis img').forEach(img => { if (img.complete && img.naturalWidth) sizeImage(img); });
+function layout(root = document) {
+  sizeFrames(root);
+  root.querySelectorAll('.vis img').forEach(img => { if (img.complete && img.naturalWidth) sizeImage(img); });
 }
 
 // Separate nearby labels vertically. Mocks keep their numbered badges in the outer gutters.
@@ -778,13 +835,29 @@ function updateProgress() {
   progress.style.minWidth = (String(total).length * 2 + 1) + 'ch';
   progress.textContent = count + '/' + total;
   document.getElementById('next').disabled = count === total;
+  if (viewer.open) viewer.querySelector('.step button:nth-child(2)').disabled = count === total;
+}
+
+// A picture in the lower half of the screen can belong to a different block than the feed header.
+function activeBlock() {
+  return viewer.open ? +viewer.dataset.i : cur;
+}
+
+// Stay in the viewer between comparisons. Text, questions and option sets need their whole feed block.
+function moveTo(i) {
+  if (!viewer.open) return go(i);
+  if (i < 0 || i >= articles.length) return;
+  if (articles[i].querySelector('.cmp')) {
+    openImage(i, 1);
+    positionBlock(i);
+  } else go(i);
 }
 
 // Jump only on request. Start after the current block, then wrap to earlier open decisions.
 function nextOpen() {
   for (let step = 1; step <= articles.length; step++) {
-    const i = (cur + step) % articles.length;
-    if (R.blocks[i].options?.length && (!picks[i + 1] || changed.has(i + 1))) return go(i);
+    const i = (activeBlock() + step) % articles.length;
+    if (R.blocks[i].options?.length && (!picks[i + 1] || changed.has(i + 1))) return moveTo(i);
   }
   showReview();
 }
@@ -798,50 +871,68 @@ function switches() {
 // Keep the full images in the same grid cell. Switching sides or picking never replaces the media.
 function openImage(i, j) {
   navigation++;
+  clearViewer();
   const b = R.blocks[i], pair = b.kind === 'compare';
   const media = pair ? [b.before, b.after] : [b.kind === 'pick' ? b.options[j] : b.visual];
   const device = b.device || 'phone';
   viewer.dataset.i = i;
   viewer.dataset.focus = articles[i].dataset.focus || 0;
   const first = b.kind === 'pick' ? 1 + b.options.slice(0, j).reduce((n, o) => n + (o.marks || []).length, 0) : 1;
-  viewer.innerHTML = '<div class="pane ' + esc(device) + (media.some(v => v.src && v.marks?.length) ? ' gut' : '') + '">' +
+  viewer.innerHTML = '<div class="panel-head"><strong>' + (i + 1) + ' / ' + articles.length + ' · ' + esc(b.title) +
+    '</strong><button class="rounds" onclick="showRounds()">Rounds</button>' +
+    '<button aria-label="Close image" onclick="viewer.close()">×</button></div>' +
+    '<div class="pane ' + esc(device) + (media.some(v => v.src && v.marks?.length) ? ' gut' : '') + '">' +
     media.map((v, side) => visual(v, device, side ? 1 + (b.before.marks || []).length : first) +
       (v.commit ? '<span class="stamp">' + esc(v.commit) + '</span>' : '')).join('') +
-    '</div><div class="dock">' + choices(b, i) + '<div class="tabs">' +
-    (pair ? switches() : '') + '<button class="close" onclick="viewer.close()">Close</button></div></div>' +
+    '</div>' + (pair ? '<div class="tabs">' + switches() + '</div>' : '') +
+    '<div class="controls">' + (b.question ? '<div class="q">' + rich(b.question) + '</div>' : '') +
+    choices(b, i) + '<div class="step"><button onclick="moveTo(' + (i - 1) + ')"' + (i ? '' : ' disabled') +
+    '>← Prev</button><button onclick="nextOpen()">Next open</button><button onclick="moveTo(' + (i + 1) +
+    ')"' + (i + 1 === articles.length ? ' disabled' : '') + '>Next →</button></div></div>' +
     '<div class="keys"></div>';
-  viewer.showModal();
+  viewer.querySelector('.step button:nth-child(2)').disabled = document.getElementById('next').disabled;
+  if (!viewer.open) {
+    viewer.dataset.start = i;
+    viewer.showModal();
+  }
   placeStatus();
   switchSide(pair ? j : 0);
-  layout();
   updateKeys();
+  layout(viewer);
 }
 
 function switchSide(side, root = viewer, button = null) {
-  const pane = root.querySelector('.pane');
-  const top = pane?.scrollTop;
+  root.dataset.side = side;
   root.querySelectorAll('.fig').forEach((el, j) => {
     el.classList.toggle('inactive', j !== side);
     const stamp = el.nextElementSibling;
     if (stamp?.classList.contains('stamp')) stamp.hidden = j !== side;
   });
-  if (pane) pane.scrollTop = top;
   // A shorter image can put the phone switch above the header. Keep the comparison in view.
-  if (!pane && button && button.getBoundingClientRect().top < document.getElementById('nav').offsetHeight) {
+  if (root !== viewer && button && button.getBoundingClientRect().top < document.getElementById('nav').offsetHeight) {
     root.scrollIntoView({ block: 'start' });
   }
-  root.querySelectorAll('.tabs button:not(.close)').forEach((el, j) => el.setAttribute('aria-pressed', j === side));
+  root.querySelectorAll('.tabs button').forEach((el, j) => el.setAttribute('aria-pressed', j === side));
+}
+function clearViewer() {
+  viewer.querySelectorAll('.vis').forEach(el => delete VIS[el.id]);
+  viewer.replaceChildren();
 }
 viewer.onclose = () => {
   if (viewer.open) return;
-  viewer.querySelectorAll('.vis').forEach(el => delete VIS[el.id]);
+  clearViewer();
+  // The dialog restores its original opener, even after stepping to another comparison.
+  if (cur === +viewer.dataset.i && cur !== +viewer.dataset.start && !review.open) {
+    const fig = articles[cur].querySelector('.cmp .fig:not(.inactive)');
+    (fig.querySelector('.shot') || fig.querySelector('.side button'))?.focus({ preventScroll: true });
+  }
   placeStatus();
-  viewer.replaceChildren();
   updateKeys();
 };
 
 function showReview() {
   navigation++;
+  if (viewer.open) viewer.close();
   flushNote();
   renderReview();
   if (!review.open) review.showModal();
@@ -872,27 +963,29 @@ function renderReview() {
 
 // The footer and help panel describe the shortcuts available in the active view.
 function shortcuts(includeJump = false) {
-  if (review.open) return [['Esc', 'Close review']];
-  const i = viewer.open ? +viewer.dataset.i : cur, b = R.blocks[i];
+  if (review.open) return [['G', 'Rounds'], ['Esc', 'Close review']];
+  const i = activeBlock(), b = R.blocks[i];
   const keys = [];
-  if (!viewer.open && articles.length) {
+  if (articles.length) {
     keys.push(['← →', 'Blocks']);
+    keys.push(['N', 'Next open']);
     const last = Math.min(9, articles.length);
     if (includeJump) keys.push([last === 1 ? '1' : '1–' + last, 'Jump']);
   }
   if (b?.options?.length) keys.push([b.options.length === 1 ? 'A' : 'A–' + L(b.options.length - 1), 'Pick']);
   if (b && blockMarks(b).length) {
     if (!viewer.open || b.kind === 'compare') keys.push(['↑ ↓', 'Step marks']);
-    if ((viewer.open ? viewer : articles[i]).querySelector('.vis')) keys.push(['H', 'Show/hide marks']);
+    if ((viewer.open ? viewer : articles[i]).querySelector('.vis')) keys.push(['H', 'Marks']);
   }
-  if (b?.kind === 'compare' && !b.before.file) keys.push(['F', 'Compare']);
+  if (b?.kind === 'compare' && !b.before.file) keys.push(['F', viewer.open ? 'Flip' : 'Compare']);
+  keys.push(['G', 'Rounds']);
   keys.push(viewer.open ? ['Esc', 'Close'] : ['R', 'Review']);
   return keys;
 }
 
 function updateKeys() {
   const bar = viewer.open ? viewer.querySelector('.keys') : document.getElementById('keys');
-  const i = viewer.open ? +viewer.dataset.i : cur;
+  const i = activeBlock();
   bar.innerHTML = (articles.length ? '<b>Block ' + (i + 1) + '</b>' : '') +
     shortcuts().map(([key, label]) =>
       '<span><kbd>' + key + '</kbd> ' + label + '</span>').join('') +
@@ -901,13 +994,96 @@ function updateKeys() {
 
 function showHelp() {
   if (!R) return;
-  const i = viewer.open ? +viewer.dataset.i : cur;
+  const i = activeBlock();
   help.querySelector('.pane').innerHTML = (review.open || !articles.length ? '' : '<p>Block ' + (i + 1) + ' · ' + esc(R.blocks[i].title) + '</p>') +
-    shortcuts(true).map(([key, label]) => '<p>' + (key === 'F' ? 'After, before, return to feed' : label) +
+    shortcuts(true).map(([key, label]) => '<p>' + (key === 'F' ? 'Compare and flip Before / After' : label) +
       '<kbd>' + key + '</kbd></p>').join('') + '<p>Close shortcuts <kbd>Esc</kbd></p>';
   help.showModal();
   placeStatus();
 }
+
+// Load summaries only when the reviewer opens the switcher. Keep search keystrokes out of the feed.
+const search = document.getElementById('search'), results = document.getElementById('results');
+let summaries, roundRequest = 0;
+async function showRounds() {
+  const request = ++roundRequest;
+  flushNote();
+  summaries = null;
+  search.value = '';
+  results.textContent = 'Loading rounds…';
+  rounds.showModal();
+  search.focus();
+  placeStatus();
+  try {
+    const response = await fetch('../../../rounds.json');
+    if (!response.ok) throw new Error();
+    const rows = await response.json();
+    if (request !== roundRequest) return;
+    summaries = rows;
+    filterRounds();
+  } catch {
+    if (request === roundRequest) results.textContent = 'Could not load rounds. Close and try again.';
+  }
+}
+
+function filterRounds() {
+  if (!summaries) return;
+  const query = search.value.trim().toLowerCase();
+  results.innerHTML = summaries.filter(row => (row.title + ' ' + row.path).toLowerCase().includes(query)).map((row, i) => {
+    const path = new URL('../../../' + row.path, location.href).pathname;
+    let status = path === location.pathname ? ' · Current' : '';
+    if (!status) {
+      try {
+        const saved = JSON.parse(localStorage.getItem('decide:' + path));
+        if (Number.isInteger(saved?.i)) status = ' · Resume at ' + (saved.i + 1);
+      } catch {}
+    }
+    return '<button role="option" tabindex="-1" id="round-' + i + '" data-path="' + esc(path) + '">' +
+      '<b>' + esc(row.title) + '</b><span class="muted">' + esc(row.detail) + status + '</span></button>';
+  }).join('') || 'No matching rounds';
+  selectRound(results.firstElementChild);
+}
+
+function selectRound(option) {
+  roundRequest++; // Editing the query or moving the selection cancels a switch waiting for autosave.
+  results.querySelector('[aria-selected=true]')?.setAttribute('aria-selected', 'false');
+  if (!option) return search.removeAttribute('aria-activedescendant');
+  option.setAttribute('aria-selected', 'true');
+  search.setAttribute('aria-activedescendant', option.id);
+  option.scrollIntoView({ block: 'nearest' });
+}
+
+// Switching never sends the round. Wait for queued writes, and stay here on failure or cancellation.
+async function switchRound(option) {
+  const path = option.dataset.path;
+  if (path === location.pathname) return rounds.close();
+  const request = ++roundRequest;
+  await save('picks', {});
+  if (!rounds.open || request !== roundRequest || failed.picks || failed.notes) return;
+  remember();
+  location.assign(path);
+}
+
+rounds.onclose = () => { if (!rounds.open) roundRequest++; placeStatus(); };
+search.oninput = filterRounds;
+results.onclick = e => {
+  const option = e.target.closest('[data-path]');
+  if (!option) return;
+  search.focus({ preventScroll: true });
+  selectRound(option);
+  switchRound(option);
+};
+rounds.onkeydown = e => {
+  if (e.isComposing || e.altKey || e.metaKey || e.ctrlKey) return;
+  if (e.key === 'Escape') { e.preventDefault(); rounds.close(); return; }
+  const option = results.querySelector('[aria-selected=true]');
+  if (!option) return;
+  if (e.key === 'ArrowDown') selectRound(option.nextElementSibling || results.firstElementChild);
+  else if (e.key === 'ArrowUp') selectRound(option.previousElementSibling || results.lastElementChild);
+  else if (e.key === 'Enter' && (e.target === search || results.contains(e.target))) switchRound(option);
+  else return;
+  e.preventDefault();
+};
 
 // Picks and notes save as per-block patches ({"3": "B"}, null clears), one request at a time, so two open tabs
 // overwrite each other only on the same block. A failed patch stays queued and goes out again with the next save.
@@ -920,7 +1096,7 @@ const saved = document.getElementById('saved');
 let saving = Promise.resolve(), saveSeq = 0, saveTimer = 0;
 // A pending save may finish while a dialog is open, including help above another panel.
 function placeStatus() {
-  const host = [help, review, viewer].find(dialog => dialog.open) || document.getElementById('nav');
+  const host = [rounds, help, review, viewer].find(dialog => dialog.open) || document.getElementById('nav');
   if (saved.parentNode !== host) host.append(saved);
 }
 help.onclose = review.onclose = placeStatus;
@@ -1021,6 +1197,12 @@ async function go(i, push = true, top = null) {
   await Promise.all(ready.slice(0, i + 1));
   // Also respect a scroll away from the top during initial restoration (e.g. assistive navigation).
   if (request !== navigation || (!push && startY === 0 && scrollY > 0)) return;
+  positionBlock(i, push, top);
+}
+
+function positionBlock(i, push = true, top = null) {
+  const focused = document.activeElement.closest('article');
+  if (focused && focused !== articles[i]) document.activeElement.blur();
   if (push && location.hash !== '#' + (i + 1)) history.pushState(null, '', '#' + (i + 1));
   if (top === null) articles[i].scrollIntoView();
   else scrollBy(0, articles[i].getBoundingClientRect().top - top);
@@ -1043,7 +1225,6 @@ function setFocus(i, n) {
     root.querySelectorAll('[data-n]').forEach(el => el.classList.toggle('on', +el.dataset.n === focus));
     root.querySelectorAll('.vis').forEach(el => el.classList.toggle('dim', !!focus));
   }
-  centerMark();
   if (focus && !viewer.open) {
     const target = a.querySelector('.mark.on, .b.on') || a.querySelector('.notes .on');
     const rect = target?.getBoundingClientRect();
@@ -1054,20 +1235,15 @@ function setFocus(i, n) {
     }
   }
 }
-// An image can finish loading after the reviewer switches sides or selects another mark.
-function centerMark(img) {
-  const active = viewer.querySelector('.fig:not(.inactive)');
-  if (!viewer.open || !active || (img && !active.contains(img))) return;
-  active.querySelector('.mark.on')?.scrollIntoView({ block: 'center' });
-}
 function focusMark(mark) {
   setFocus(+mark.closest('article').dataset.i, +mark.dataset.n);
 }
 
 addEventListener('keydown', e => {
   if (!R || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('textarea, input, select')) return;
-  if (help.open || e.isComposing) return;
-  const i = viewer.open ? +viewer.dataset.i : cur, b = R.blocks[i], k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (help.open || rounds.open || e.isComposing) return;
+  const i = activeBlock(), b = R.blocks[i], k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (k === 'g') { e.preventDefault(); showRounds(); return; }
   if (k === '?') { e.preventDefault(); showHelp(); return; }
   if ((k === 'Enter' || k === ' ') && e.target.closest('button, a, summary')) return;
   if (review.open) return;
@@ -1077,17 +1253,17 @@ addEventListener('keydown', e => {
     document.body.classList.toggle('nomarks');
   }
   else if (/^[a-e]$/i.test(k) && b?.options?.[k.toUpperCase().charCodeAt(0) - 65]) pick(i, k.toUpperCase());
+  else if (k === 'n') nextOpen();
   else if (k === 'f' && b?.kind === 'compare' && !b.before.file) {
     if (!viewer.open) openImage(i, 1);
-    else if (viewer.querySelector('.tabs button').getAttribute('aria-pressed') === 'true') viewer.close();
-    else switchSide(0);
+    else switchSide(1 - Number(viewer.dataset.side));
   } else if (k === 'ArrowDown' || k === 'ArrowUp') {
     if (!b || !blockMarks(b).length || (viewer.open && b.kind !== 'compare')) return;
     setFocus(i, Number(articles[i].dataset.focus || 0) + (k === 'ArrowDown' ? 1 : -1));
-  } else if (viewer.open) return;
-  else if (k === 'ArrowRight' || k === 'Enter') go(cur + 1);
-  else if (k === 'ArrowLeft') go(cur - 1);
-  else if (/^[1-9]$/.test(k) && +k <= articles.length) go(+k - 1);
+  } else if (k === 'ArrowRight') moveTo(i + 1);
+  else if (k === 'ArrowLeft') moveTo(i - 1);
+  else if (k === 'Enter' && !viewer.open) go(i + 1);
+  else if (/^[1-9]$/.test(k) && +k <= articles.length) moveTo(+k - 1);
   else if (k === '0' || k === 'r') showReview();
   else return;
   e.preventDefault();
@@ -1096,7 +1272,7 @@ addEventListener('keydown', e => {
 let tx0 = null;
 addEventListener('touchstart', e => { tx0 = [e.touches[0].clientX, e.touches[0].clientY]; }, { passive: true });
 addEventListener('touchend', e => {
-  if (!tx0 || viewer.open || review.open || help.open) return; const dx = e.changedTouches[0].clientX - tx0[0], dy = e.changedTouches[0].clientY - tx0[1];
+  if (!tx0 || viewer.open || review.open || help.open || rounds.open) return; const dx = e.changedTouches[0].clientX - tx0[0], dy = e.changedTouches[0].clientY - tx0[1];
   if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) go(cur + (dx < 0 ? 1 : -1));
 }, { passive: true });
 addEventListener('resize', () => { if (R) layout(); });

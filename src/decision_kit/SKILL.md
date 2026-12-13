@@ -33,7 +33,7 @@ Use a round when the human must see something to decide: a UI change, a refactor
 - Every `pick` and `question` block has `recommend` (an option letter) and `why` (one sentence).
 - At most 5 options per block (keys A–E). Give options plain names («Dropdown», not «A – Dropdown»): the page adds the letter.
 - Refer to blocks and options by position in chat: «2» is block 2, «2B» is its option B.
-- On a phone, `compare` shows the complete After image at feed width. Switch to Before below the image. Desktop shows both images side by side. Keep mark text short for the image labels. The full text appears below.
+- On a phone, `compare` starts with After. Desktop shows both images side by side. Tap an image to fit it above the controls. Press F to flip, N for the next open decision or G to find another round. Hover or hold to hide the marks. Keep mark text short. The full text appears below.
 - Two text files show one diff. Code uses a unified diff, Markdown uses a redline, and tables match rows by their first column.
 - In a `compare` block, and in every block of a round whose title or folder contains «sign-off», the page shows `recommend` as a dashed suggestion. In a sign-off round, one «Confirm and send» button saves all suggestions and sends. Set `recommend` there only when you would ship it.
 - `question`, `why` and option `desc` are plain text with a few inline tags allowed: `<b>`, `<i>`, `<em>`, `<strong>`, `<code>`, `<br>`. Other tags show as text.

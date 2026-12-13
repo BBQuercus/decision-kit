@@ -115,7 +115,11 @@ def write_atomic(path: Path, text: str) -> None:
 
 
 def read_json(path: Path | None) -> dict[str, Any]:
-    return json.loads(path.read_text()) if path and path.exists() else {}
+    """Read a saved state object. Only a missing file means there is no state yet."""
+    state = json.loads(path.read_text()) if path and path.exists() else {}
+    if not isinstance(state, dict):
+        raise ValueError(f"Expected a JSON object in {path}")
+    return state
 
 
 def inside(base: Path, rel: str) -> Path | None:
@@ -617,6 +621,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path in ("/", "/index.html"):
             return self.send(200, index_html().encode(), "text/html; charset=utf-8")
+        if path == "/rounds.json":
+            return self.send(200, json.dumps(round_summaries()).encode(), "application/json")
         if path.startswith("/assets/"):  # icons + web-app manifest for the phone home screen
             name = path.removeprefix("/assets/")
             asset = WEB / "assets" / name
@@ -753,27 +759,42 @@ def ctype_of(path: Path) -> str:
     return guess_type(path.name)[0] or "application/octet-stream"
 
 
+def round_summaries(limit: int | None = None) -> list[dict[str, str]]:
+    """Share titles and progress between the recent index and the full round picker."""
+    found = []
+    for path in ROUNDS.glob("*/*/round.json"):
+        try:
+            if d := round_at(path.parent.parent.name, path.parent.name):
+                found.append((path.stat().st_mtime, d))
+        except OSError:
+            continue  # A round can disappear during the scan.
+
+    rows = []
+    for timestamp, d in sorted(found, reverse=True)[:limit]:
+        try:
+            spec: Round = json.loads((d / "round.json").read_text())
+            picks = read_json(inside(d, "picks.json"))
+            read_json(inside(d, "notes.json"))  # The page needs all three answer files to load.
+            picked = len(picks) - len(changed_picks(d, spec, picks))
+            decidable = sum(1 for b in spec["blocks"] if b.get("options"))
+            when = dt.datetime.fromtimestamp(timestamp)
+            done = read_json(inside(d, "done.json"))
+            sent = " · sent" if "answer" in done and done.get("rev") == round_rev(d) else ""
+            title = str(spec.get("title", d.name))
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            continue  # An unreadable spec or answer file must not hide the rest of the archive.
+        detail = f"{d.parent.name} · {when:%Y-%m-%d %H:%M} · {picked}/{decidable} picked{sent}"
+        rows.append({"path": f"r/{d.parent.name}/{d.name}/", "title": title, "detail": detail})
+    return rows
+
+
 def index_html() -> str:
     from html import escape
 
-    rows = []
-    found = (round_at(p.parent.parent.name, p.parent.name) for p in ROUNDS.glob("*/*/round.json"))
-    for d in sorted(filter(None, found), key=lambda d: (d / "round.json").stat().st_mtime, reverse=True)[:60]:
-        spec_path = d / "round.json"
-        try:
-            spec: Round = json.loads(spec_path.read_text())
-        except ValueError:
-            continue
-        picks = read_json(inside(d, "picks.json"))
-        picked = len(picks) - len(changed_picks(d, spec, picks))
-        decidable = sum(1 for b in spec.get("blocks", []) if b.get("options"))
-        when = dt.datetime.fromtimestamp(spec_path.stat().st_mtime)
-        done = read_json(inside(d, "done.json"))
-        sent = " · sent" if "answer" in done and done.get("rev") == round_rev(d) else ""
-        rows.append(
-            f'<a href="r/{escape(d.parent.name)}/{escape(d.name)}/"><b>{escape(spec.get("title", d.name))}</b>'
-            f"<span>{escape(d.parent.name)} · {when:%Y-%m-%d %H:%M} · {picked}/{decidable} picked{sent}</span></a>"
-        )
+    rows = [
+        f'<a href="{escape(row["path"])}"><b>{escape(row["title"])}</b><span>{escape(row["detail"])}</span></a>'
+        for row in round_summaries(60)
+    ]
     empty = "<p>No rounds yet. Run <code>decide demo</code> for a tour.</p>"
     return (WEB / "index.html").read_text().replace("<!--ROUNDS-->", "\n".join(rows) or empty)
 
