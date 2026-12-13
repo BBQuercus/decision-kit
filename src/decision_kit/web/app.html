@@ -81,6 +81,8 @@ h1, .copy h2 { font: 500 29px/1.08 Georgia, serif; letter-spacing: -.04em; margi
 .end:has([open]) { flex-wrap: wrap; gap: 0; }
 .end details[open] { width: 100%; }
 textarea { display: block; width: 100%; font: 16px/1.4 system-ui; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
+/* Keep the last decision and Review together, with room to scroll it up to the header. */
+.last { min-height: calc(100dvh - var(--header)); }
 footer { padding: 22px var(--frame) calc(40px + env(safe-area-inset-bottom)); }
 
 .fig { margin: 0; min-width: 0; }
@@ -272,9 +274,11 @@ Promise.all(['round.json', 'picks', 'notes', 'done'].map(async url => {
   sentAt = 'answer' in dn && dn.rev === REV ? dn.at : null;
   R.blocks.forEach(b => { if (b.recommend) b.recommend = String(b.recommend).toUpperCase(); });
   document.querySelector('.bar strong').textContent = R.title;
-  document.getElementById('m').innerHTML = R.blocks.map(block).join('') +
-    '<footer><button class="confirm" onclick="showReview()">Review and send</button>' + keys() + '</footer>';
-  articles = [...document.querySelectorAll('main > article')];
+  const blocks = R.blocks.map(block);
+  const last = blocks.pop() || '';
+  document.getElementById('m').innerHTML = blocks.join('') + '<div class="last">' + last +
+    '<footer><button class="confirm" onclick="showReview()">Review and send</button>' + keys() + '</footer></div>';
+  articles = [...document.querySelectorAll('main > article, main > .last > article')];
   updateProgress();
   layout();
   const link = +location.hash.slice(1) - 1;
