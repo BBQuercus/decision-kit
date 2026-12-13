@@ -116,6 +116,22 @@ def post(url: str, body: object, **headers: str) -> int:
         return e.code
 
 
+def test_round_search_shares_progress_with_index_without_exposing_answers(rounds: Path, server: str) -> None:
+    assert post(server + "picks", {"1": "A"}) == 200
+    assert post(server + "notes", {"1": "My private note"}) == 200
+    assert post(server + "done", {}) == 200
+    url = server.split("/r/")[0] + "/rounds.json"
+    (row,) = json.loads(urllib.request.urlopen(url).read())
+    assert set(row) == {"path", "title", "detail"}
+    assert row["path"] == "r/demo/tour/"
+    assert row["title"] == "Decision kit tour"
+    assert row["detail"].endswith("1/6 picked · sent")
+    assert row["detail"] in cli.index_html()
+    edit_spec(rounds / "demo" / "tour", lambda spec: spec.update(commit="updated"))
+    (updated,) = json.loads(urllib.request.urlopen(url).read())
+    assert updated["detail"].endswith("0/6 picked")
+
+
 def test_notes_autosave_and_picks_print_them(rounds: Path, server: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert post(server + "picks", {"1": "B"}) == 200
     assert post(server + "notes", {"1": "Cap the back-off at 4 s.", "2": "  "}) == 200

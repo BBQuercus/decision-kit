@@ -617,6 +617,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path in ("/", "/index.html"):
             return self.send(200, index_html().encode(), "text/html; charset=utf-8")
+        if path == "/rounds.json":
+            return self.send(200, json.dumps(round_summaries()).encode(), "application/json")
         if path.startswith("/assets/"):  # icons + web-app manifest for the phone home screen
             name = path.removeprefix("/assets/")
             asset = WEB / "assets" / name
@@ -753,12 +755,11 @@ def ctype_of(path: Path) -> str:
     return guess_type(path.name)[0] or "application/octet-stream"
 
 
-def index_html() -> str:
-    from html import escape
-
+def round_summaries(limit: int | None = None) -> list[dict[str, str]]:
+    """Share titles and progress between the recent index and the full round picker."""
     rows = []
     found = (round_at(p.parent.parent.name, p.parent.name) for p in ROUNDS.glob("*/*/round.json"))
-    for d in sorted(filter(None, found), key=lambda d: (d / "round.json").stat().st_mtime, reverse=True)[:60]:
+    for d in sorted(filter(None, found), key=lambda d: (d / "round.json").stat().st_mtime, reverse=True)[:limit]:
         spec_path = d / "round.json"
         try:
             spec: Round = json.loads(spec_path.read_text())
@@ -770,10 +771,18 @@ def index_html() -> str:
         when = dt.datetime.fromtimestamp(spec_path.stat().st_mtime)
         done = read_json(inside(d, "done.json"))
         sent = " · sent" if "answer" in done and done.get("rev") == round_rev(d) else ""
-        rows.append(
-            f'<a href="r/{escape(d.parent.name)}/{escape(d.name)}/"><b>{escape(spec.get("title", d.name))}</b>'
-            f"<span>{escape(d.parent.name)} · {when:%Y-%m-%d %H:%M} · {picked}/{decidable} picked{sent}</span></a>"
-        )
+        detail = f"{d.parent.name} · {when:%Y-%m-%d %H:%M} · {picked}/{decidable} picked{sent}"
+        rows.append({"path": f"r/{d.parent.name}/{d.name}/", "title": spec.get("title", d.name), "detail": detail})
+    return rows
+
+
+def index_html() -> str:
+    from html import escape
+
+    rows = [
+        f'<a href="{escape(row["path"])}"><b>{escape(row["title"])}</b><span>{escape(row["detail"])}</span></a>'
+        for row in round_summaries(60)
+    ]
     empty = "<p>No rounds yet. Run <code>decide demo</code> for a tour.</p>"
     return (WEB / "index.html").read_text().replace("<!--ROUNDS-->", "\n".join(rows) or empty)
 
