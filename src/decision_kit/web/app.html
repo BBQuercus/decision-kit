@@ -8,69 +8,71 @@
 <style>
 /* Green = picked, amber = recommended (dashed: suggested, not saved yet), red only for «changed» arrows. */
 :root {
-  --bg: #f7f6f1; --card: #fff; --ink: #192f2a; --muted: #53655e; --line: #d4dbd5; --hl: #eeeeea;
+  color-scheme: light dark; --bg: #f7f6f1; --card: #fff; --ink: #192f2a; --muted: #53655e; --line: #d4dbd5; --hl: #eeeeea;
   --ok: #006953; --pick-bg: #e5f5ee; --star: #b45309; --changed: #e11d48; --look: #2563eb; --critique: #d97706;
   --add: #dcfce7; --add-ink: #166534; --del: #fee2e2; --del-ink: #991b1b;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #111113; --card: #1b1b1f; --ink: #f4f4f5; --muted: #a1a1aa; --line: #2e2e33; --hl: #26262b;
   --ok: #22c55e; --pick-bg: #12301d; --star: #f59e0b; --add: #12301d; --add-ink: #86efac; --del: #3b1418; --del-ink: #fca5a5; } }
-:root[data-theme="dark"] { --bg: #111113; --card: #1b1b1f; --ink: #f4f4f5; --muted: #a1a1aa; --line: #2e2e33; --hl: #26262b;
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; --bg: #111113; --card: #1b1b1f; --ink: #f4f4f5; --muted: #a1a1aa; --line: #2e2e33; --hl: #26262b;
   --ok: #22c55e; --pick-bg: #12301d; --star: #f59e0b; --add: #12301d; --add-ink: #86efac; --del: #3b1418; --del-ink: #fca5a5; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
 button { font: inherit; color: inherit; cursor: pointer; }
 a { color: inherit; text-underline-offset: 3px; text-decoration-color: var(--muted); }
-kbd { font: 600 11px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--card); }
+kbd { font: inherit; font-weight: 600; color: var(--ink); background: var(--hl); border-radius: 5px; padding: 2px 6px; }
 .muted { color: var(--muted); }
 .star { color: var(--star); }
 
 /* The header and choices keep their size while picks and save status change. */
-:root { --frame: 18px; --gut: 34px; --header: calc(56px + env(safe-area-inset-top)); }
+:root { --frame: 16px; --gut: 34px; --header: calc(64px + env(safe-area-inset-top)); }
 body { -webkit-text-size-adjust: 100%; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 button, summary { touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer; }
 button { background: none; border: none; padding: 0; }
-nav { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
-main, .bar { max-width: 1070px; margin: auto; }
-.bar, .by, .end, .side, .tabs { display: flex; align-items: center; gap: 9px; }
-.bar { height: var(--header); padding: env(safe-area-inset-top) var(--frame) 0; }
-.bar strong { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.03em; }
-.bar button, .end, .by, .side { font-size: 13px; font-weight: 600; }
-.bar button { flex: none; min-height: 36px; border-radius: 24px; }
-.bar .review { width: 36px; border-radius: 9px; font-size: 20px; }
-.review, #next { background: var(--ink); color: var(--bg); }
-#next { width: 108px; }
-#progress { font-size: 13px; color: var(--muted); white-space: nowrap; }
+nav { position: sticky; top: 0; z-index: 5; background: var(--card); }
+main, .bar { max-width: 1050px; margin: auto; }
+.bar, .by, .end, .side, .tabs, .bar button, .panel-head { display: flex; align-items: center; gap: 8px; }
+.bar { height: var(--header); justify-content: space-between; padding: env(safe-area-inset-top) 12px 0; }
+.bar strong { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar button, .end, .by, .side { font-weight: 600; }
+.bar button { min-height: 44px; white-space: nowrap; }
+.bar img { width: 32px; border-radius: 9px; }
+.bar .review { padding: 0 14px; background: var(--ink); color: var(--bg); border-radius: 12px; }
+#next { color: var(--ok); }
+#next:disabled { visibility: hidden; }
+#progress { color: var(--muted); text-align: center; white-space: nowrap; }
+@media (max-width: 799px) { .bar strong, .bar .help { display: none; } }
+@media (max-width: 374px) { .bar .home span { display: none; } .bar { padding-inline: 8px; gap: 4px; } }
 .saved { position: fixed; top: calc(var(--header) + 6px); right: var(--frame); padding: 3px 10px; border-radius: 999px;
   border: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: 12px; pointer-events: none; opacity: 0; }
 .saved.show { opacity: 1; }
 .saved.err { color: white; background: var(--changed); border-color: var(--changed); }
 
-article { scroll-margin-top: var(--header); padding: 22px var(--frame) 12px; border-bottom: 1px solid var(--line); }
+article { scroll-margin-top: var(--header); padding: 22px var(--frame); }
 .by { color: var(--muted); }
-.by b { font: bold 14px ui-monospace, monospace; color: var(--ok); padding-right: 9px; border-right: 1px solid var(--line); }
-.flag { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; padding: 4px 8px; border-radius: 6px; font: 650 12px/1.3 system-ui; }
+.by b { color: var(--ok); }
+.flag { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-weight: 600; color: var(--muted); }
 .by .flag { margin-left: auto; }
-.flag svg { width: 15px; height: 15px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.none { color: #116549; background: #def4e9; }
-.risk { color: #9d3d0e; background: #ffebd5; }
-.unknown { color: #6c4c17; background: repeating-linear-gradient(-45deg,#f7f0dc,#f7f0dc 4px,#fff9eb 4px,#fff9eb 8px); }
-.question { background: #e6efff; color: #2855b3; }
-.mock { color: #7243a6; background: #f1e8ff; }
-.info { background: var(--hl); }
-.change { margin-top: 8px; font-size: 13px; font-weight: 650; color: var(--star); }
-h1, .copy h2 { font: 500 29px/1.08 Georgia, serif; letter-spacing: -.04em; margin: 13px 0 9px; }
+.flag svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.flag.none { color: var(--ok); }
+.flag.risk, .change { color: var(--star); }
+.flag.question { color: light-dark(#6540a6, #c4afff); }
+.flag.mock { color: light-dark(#2855b3, #99bdff); }
+.change { margin-top: 8px; font-weight: 650; }
+h1, .copy h2 { font-size: 24px; line-height: 1.2; letter-spacing: -.035em; margin: 8px 0; }
 .q { margin-bottom: 10px; }
 .detail { padding: 12px 14px; background: var(--hl); border-radius: 6px; margin: 12px 0; }
 .detail > :first-child { margin-top: 0; }
 .detail > :last-child { margin-bottom: 0; }
 .detail :is(img, video, iframe, table) { max-width: 100%; }
-.call { font-size: 14px; margin: 12px 0; }
+.call { margin: 12px 0; }
 .choices { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0 0; }
 .choice { display: flex; align-items: center; justify-content: center; gap: 6px; flex: 1 1 auto; min-width: 0; min-height: 47px;
-  padding: 7px; background: var(--card); border: 1px solid var(--line); border-radius: 7px; font-size: 14px; }
+  padding: 10px; background: var(--card); border: 1px solid transparent; border-radius: 12px; }
 .choice small { display: block; color: var(--muted); }
-.radio { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 1.5px solid #a9b8af; }
+.radio { width: 14px; height: 14px; flex: none; order: 1; }
 .choice.sug { border-style: dashed; border-color: var(--star); }
 .choice.on, .tabs [aria-pressed=true] { color: var(--ok); background: var(--pick-bg); border-color: var(--ok); box-shadow: inset 0 0 0 .5px var(--ok); }
 .on .radio { background: var(--ok); border: 0; clip-path: polygon(0 52%,13% 39%,38% 65%,85% 14%,100% 27%,39% 91%); }
@@ -87,15 +89,21 @@ footer { padding: 22px var(--frame) calc(40px + env(safe-area-inset-bottom)); }
 
 .fig { margin: 0; min-width: 0; }
 .side { min-height: 36px; justify-content: space-between; padding: 0 var(--frame); }
-.side button { color: var(--muted); font-size: 12px; min-height: 36px; }
+.side button { color: var(--muted); min-height: 44px; }
 .cmp, .cards { margin: 0 calc(-1 * var(--frame)); display: grid; grid-template-columns: minmax(0, 1fr); }
-.cards .side { font-size: 14px; }
 .cards small { display: block; padding: 0 var(--frame) 6px; }
 .cards .txt, .cards .notes { margin-inline: var(--frame); }
 .shot .frame { pointer-events: none; }
 .shot { display: block; width: 100%; overflow: hidden; }
-.shot img { display: block; width: 100%; }
-.cmp .shot img { height: min(43vw, 21svh); object-fit: cover; }
+/* On phones the switch follows the image until its lower edge is in view. */
+.cmp .tabs { display: none; }
+@media (max-width: 799px) {
+  .cmp .fig.inactive { visibility: hidden; height: 0; overflow: hidden; }
+  .cmp .tabs { display: flex; position: sticky; bottom: env(safe-area-inset-bottom, 0px); z-index: 1;
+    margin: 8px var(--frame); padding: 4px; border-radius: 14px; background: var(--line); }
+  .cmp .tabs button { flex: 1; }
+  .cmp .tabs [aria-pressed=true] { background: var(--card); box-shadow: none; }
+}
 .vis { position: relative; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .gut .vis { margin-inline: var(--gut); }
 .vis img { display: block; width: 100%; height: auto; }
@@ -103,60 +111,72 @@ footer { padding: 22px var(--frame) calc(40px + env(safe-area-inset-bottom)); }
 .vis iframe { border: 0; transform-origin: 0 0; position: absolute; left: 0; top: 0; background: white; }
 .vis svg.marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 body.nomarks svg.marks, .vis.peek svg.marks { opacity: 0; }
-@media (hover: hover) { .vis:hover svg.marks { opacity: 0; } }
-.stamp { font: 11px ui-monospace, monospace; color: var(--muted); }
+.stamp { font-weight: 400; color: var(--muted); }
 .mark { transition: opacity .15s; }
 .dim .mark { opacity: .18; } .dim .mark.on { opacity: 1; }
 .solo.phone { max-width: 480px; margin: auto; }
 @media (min-width: 800px) {
-  :root { --header: 64px; }
-  article { display: grid; grid-template-columns: 320px minmax(0,1fr); gap: 12px 28px; align-items: start; padding-block: 36px; }
+  main { padding-bottom: 64px; }
+  .bar { gap: 20px; }
+  article { display: grid; grid-template-columns: 320px minmax(0,1fr); gap: 0 32px; grid-template-rows: auto 1fr; align-items: start; padding-block: 16px 36px; }
   .view { grid-area: 1 / 2 / 3 / 3; min-width: 0; }
   .actions { grid-column: 1; }
-  .copy h2 { font-size: 32px; }
-  .cmp, .cards { margin: 0; gap: 12px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  article .choices { flex-direction: column; }
+  article .choice { justify-content: space-between; text-align: left; padding-inline: 16px; }
+  .cmp, .cards { margin: 0; gap: 24px; grid-template-columns: repeat(2,minmax(0,1fr)); }
   .cards { grid-template-columns: repeat(auto-fit,minmax(min(100%,200px),1fr)); }
   .cards.wide { grid-template-columns: minmax(0,1fr); }
   .side, .cards small { padding-inline: 0; }
   .cards .txt, .cards .notes { margin-inline: 0; }
-  .cmp .shot img { aspect-ratio: 390/340; height: auto; }
-  .cmp.wide .shot img { aspect-ratio: 16/10; }
-  .shot { border-radius: 10px; }
-  .choice { font-size: 13px; }
+  .shot { border-radius: 12px; }
 }
 body:has(dialog[open]) { overflow: hidden; }
-dialog { color: var(--ink); background: var(--bg); border: 0; padding: 0; width: min(100%, 900px); max-width: 100%; max-height: 100dvh; }
-dialog::backdrop { background: #000b; }
+dialog { color: var(--ink); background: var(--card); border: 0; padding: 0; border-radius: 20px;
+  width: min(100%, 780px); max-width: 100%; max-height: 90dvh; }
+dialog::backdrop { background: #081714a8; }
 dialog[open] { display: flex; flex-direction: column; }
+.panel-head { justify-content: space-between; padding: 12px var(--frame) 0; }
+.panel-head button { width: 44px; height: 44px; border-radius: 50%; background: var(--hl); font-size: 24px; flex: none; }
 .pane { overflow: auto; overscroll-behavior: contain; padding: var(--frame); }
-.dock { flex: none; padding: 8px var(--frame) calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.dock { flex: none; padding: 8px var(--frame) calc(8px + env(safe-area-inset-bottom)); }
 .tabs { justify-content: space-between; }
-.tabs button { min-height: 44px; padding: 0 14px; font-size: 14px; font-weight: 600; border: 1px solid var(--line); border-radius: 8px; }
+.tabs button { min-height: 44px; padding: 0 12px; font-weight: 600; border-radius: 10px; }
 .tabs .close { margin-left: auto; }
-#viewer { height: 100dvh; }
-#viewer .pane { flex: 1; padding: env(safe-area-inset-top) 0 0; display: grid; }
+#viewer { width: min(100%, 1100px); background: var(--bg); }
+#viewer:has(.phone) { max-width: 480px; }
+#viewer .pane { flex: auto; padding: 0; display: grid; }
 #viewer .fig { grid-area: 1 / 1; align-self: center; width: 100%; }
 #viewer .fig.inactive { visibility: hidden; height: 0; overflow: hidden; }
-#viewer .phone .fig { max-width: 480px; justify-self: center; }
-#viewer .choices { margin: 0 0 8px; max-height: 32dvh; overflow: auto; }
-#viewer .stamp { position: absolute; top: max(env(safe-area-inset-top),6px); right: 10px; background: var(--bg); }
-@media (max-width: 799px) { dialog { height: 100dvh; } }
-
+#viewer .choices { margin: 0 0 8px; max-height: 30dvh; overflow: auto; }
+#viewer .stamp { position: absolute; top: 6px; right: 10px; background: var(--bg); }
+@media (max-width: 799px) {
+  dialog { margin: auto auto 0; border-radius: 20px 20px 0 0; max-height: 88dvh; }
+}
 .notes { list-style: none; padding: 0; margin: 0; display: grid; gap: 2px; }
-.notes li { display: flex; gap: 8px; align-items: baseline; padding: 4px 6px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+.notes li { display: flex; gap: 8px; align-items: baseline; padding: 4px 6px; border-radius: 8px; cursor: pointer; }
 .notes li.on { background: var(--hl); }
 .notes .n { flex: 0 0 22px; height: 22px; border-radius: 50%; color: #fff; font: 700 12px/22px ui-monospace, monospace; text-align: center; }
 .notes .tag { font: 600 11px ui-monospace, monospace; text-transform: uppercase; }
-.info { font-size: 17px; max-width: 760px; overflow-wrap: anywhere; }
-.info img, .info video, .info iframe, .info table { max-width: 100%; }
-
-.keys { font-size: 12px; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--line); }
-@media (hover: none) { .keys { display: none; } }
-
-table.rev { border-collapse: collapse; width: 100%; max-width: 760px; margin-top: 12px; }
-table.rev td { padding: 10px 6px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
-table.rev td:first-child { width: 1%; white-space: nowrap; } /* block number: «10» never breaks into «1» over «0» */
-table.rev td:last-child { width: 40%; } /* the pick: room for a whole word («Einstellung», not «Einstellun» / «g») */
+#help { max-width: 520px; }
+#help p { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 14px; }
+#help kbd, .keys button { white-space: nowrap; }
+.keys { display: none; }
+@media (min-width: 800px) {
+  .keys { display: flex; justify-content: center; align-items: center; gap: clamp(8px, 1.8vw, 32px);
+    background: var(--card); color: var(--muted); min-height: 56px; }
+  #keys { position: fixed; bottom: 0; inset-inline: 0; z-index: 3; }
+  .keys button { min-height: 44px; }
+  .keys span { white-space: nowrap; }
+  dialog .keys { flex: none; flex-wrap: wrap; gap: 4px 12px; padding: 8px; }
+  body:has(dialog[open]) #keys { visibility: hidden; }
+}
+@media (min-width: 800px) and (max-width: 1000px) {
+  #keys { gap: 10px; font-size: 14px; }
+}
+.rev { padding: 12px 0; display: grid; align-items: start; grid-template-columns: 2ch 1fr auto; gap: 4px 10px; }
+.rev a, .rev .rnote, .rev .change { grid-column: 2 / -1; }
+.rev a { font-weight: 600; text-decoration: none; }
+.rev .answer { text-align: right; max-width: 40vw; }
 .reply { margin-top: 18px; max-width: 760px; }
 .confirm { margin-top: 18px; padding: 12px 18px; border: 0; border-radius: 12px; background: var(--ink); color: var(--bg); font-weight: 700; font-size: 16px; }
 .confirm.alt { background: none; color: var(--ink); border: 1.5px solid var(--line); margin-right: 8px; }
@@ -214,14 +234,22 @@ table.tbl { border-collapse: collapse; width: 100%; font: 13px ui-monospace, "SF
 </style></head>
 <body>
 <nav id="nav"><div class="bar">
-  <button class="review" aria-label="Review picks and notes" onclick="showReview()">☷</button>
+  <button class="home" aria-label="Feed" onclick="go(0)"><img src="../../../assets/icon-192.png" alt=""><span>Feed</span></button>
   <strong></strong><span id="progress"></span>
   <button id="next" onclick="nextOpen()">Next open →</button>
+  <button class="help" onclick="showHelp()">Shortcuts <kbd>?</kbd></button>
+  <button class="review" onclick="showReview()">Review</button>
 </div><span id="saved" class="saved" role="status"></span></nav>
 <dialog id="viewer" aria-label="Full image"></dialog>
 <dialog id="review" aria-label="Review picks and notes">
-  <div class="pane"></div><div class="dock tabs"><button class="close" onclick="review.close()">Back to feed</button></div>
+  <div class="panel-head"><h1>Review picks</h1><button aria-label="Close review" onclick="review.close()">×</button></div>
+  <div class="pane"></div>
 </dialog>
+<dialog id="help" aria-label="Keyboard shortcuts">
+  <div class="panel-head"><h1>Keyboard shortcuts</h1><button aria-label="Close shortcuts" onclick="help.close()">×</button></div>
+  <div class="pane"></div>
+</dialog>
+<div id="keys" class="keys"></div>
 <main id="m"><p class="muted">Loading…</p></main>
 <script>
 if (!location.pathname.endsWith('/')) location.replace(location.pathname + '/' + location.hash);
@@ -241,6 +269,17 @@ const enc = f => String(f).split('/').map(encodeURIComponent).join('/');
 let R, REV = '', picksRev, picks = {}, noteText = {}, sentAt = null, cur = 0;
 const changed = new Set();
 const viewer = document.getElementById('viewer'), review = document.getElementById('review');
+const help = document.getElementById('help');
+// Only a press and release on the backdrop dismisses a panel. Dragging out keeps it open.
+for (const dialog of [viewer, review, help]) {
+  const outside = e => {
+    const r = dialog.getBoundingClientRect();
+    return e.target === dialog && (e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom);
+  };
+  let backdrop = false;
+  dialog.onpointerdown = e => { backdrop = outside(e); };
+  dialog.onclick = e => { if (backdrop && outside(e)) dialog.close(); };
+}
 const storageKey = 'decide:' + location.pathname;
 let resume = {}, later = new Set(), articles = [], ready = [];
 try {
@@ -277,15 +316,20 @@ Promise.all(['round.json', 'picks', 'notes', 'done'].map(async url => {
   const blocks = R.blocks.map(block);
   const last = blocks.pop() || '';
   document.getElementById('m').innerHTML = blocks.join('') + '<div class="last">' + last +
-    '<footer><button class="confirm" onclick="showReview()">Review and send</button>' + keys() + '</footer></div>';
+    '<footer><button class="confirm" onclick="showReview()">Review and send</button></footer></div>';
   articles = [...document.querySelectorAll('main > article, main > .last > article')];
+  articles.forEach(a => {
+    const cmp = a.querySelector('.cmp');
+    if (cmp) switchSide(1, cmp);
+  });
   updateProgress();
+  updateKeys();
   layout();
   const link = +location.hash.slice(1) - 1;
   const reload = location.hash === resume.hash && performance.getEntriesByType('navigation')[0]?.type === 'reload';
   const linked = Number.isInteger(link) && link >= 0 && !reload;
   ready = articles.map(a => {
-    const images = [...a.querySelectorAll('img:not([data-crop])')].filter(img => img.loading !== 'lazy');
+    const images = [...a.querySelectorAll('img')].filter(img => img.loading !== 'lazy');
     return Promise.all([fillTexts(a), ...images.map(img => img.decode().catch(() => {}))]);
   });
   addEventListener('scroll', track, { passive: true });
@@ -314,17 +358,13 @@ function blockMarks(b) {
 
 const VIS = {}; // visual element id -> { v, first }: which spec visual it shows and its first mark number
 // Media in the feed and in the full-screen viewer share the same mark numbering.
-function visual(v, device, firstMark, caption, open = '', crop = null) {
+function visual(v, device, firstMark, caption, open = '') {
   const stamp = v.commit ? '<span class="stamp">' + esc(v.commit) + '</span>' : '';
   const cap = caption || (open && stamp) ? '<figcaption class="side">' + esc(caption) + stamp +
     (open ? '<button onclick="' + open + '">Full image ↗</button>' : '') + '</figcaption>' : '';
   const start = '<figure class="fig">' + cap;
   const src = esc(enc(v.img || v.src));
   const label = esc(caption || v.label || v.name || 'Image');
-  if (v.img && crop !== null) {
-    return start + '<button class="shot" aria-label="Full image – ' + label + '" onclick="' + open + '">' +
-      '<img src="' + src + '" alt="' + label + '" data-crop="' + Number(crop.x) + ',' + Number(crop.y) + '" onload="sizeImage(this)"></button></figure>';
-  }
   const id = 'v' + Math.random().toString(36).slice(2);
   VIS[id] = { v, first: firstMark };
   if (v.file) return start + '<div class="txt" id="' + id + '"><div class="meta">Loading ' + esc(v.file) + '…</div></div></figure>';
@@ -337,15 +377,6 @@ function visual(v, device, firstMark, caption, open = '', crop = null) {
 }
 
 function sizeImage(img) {
-  if (img.hasAttribute('data-crop')) {
-    // object-fit: cover can crop either axis. Keep the target inside the visible area.
-    const [x, y] = img.dataset.crop.split(',').map(Number);
-    const scale = Math.max(img.clientWidth / img.naturalWidth, img.clientHeight / img.naturalHeight);
-    const offset = (p, size, box) => -Math.max(0, Math.min(size * p / 100 - box / 2, size - box)) + 'px';
-    img.style.objectPosition = offset(x, img.naturalWidth * scale, img.clientWidth) + ' ' +
-      offset(y, img.naturalHeight * scale, img.clientHeight);
-    return;
-  }
   const el = img.closest('.vis');
   sizeMarks(el.id, img.naturalHeight / img.naturalWidth);
 }
@@ -367,21 +398,20 @@ function sizeFrames() {
 }
 function layout() {
   sizeFrames();
-  document.querySelectorAll('.vis img, img[data-crop]').forEach(img => { if (img.complete && img.naturalWidth) sizeImage(img); });
+  document.querySelectorAll('.vis img').forEach(img => { if (img.complete && img.naturalWidth) sizeImage(img); });
 }
 
-// Arrows: a numbered badge in the gutter beside the picture, a thin line to a ring round the target,
-// so nothing covers what the arrow points at. The badge sits on the target's side (tail e/w overrides)
-// at the target's height; badges on one side are pushed apart so they never overlap.
+// Separate nearby labels vertically. Mocks keep their numbered badges in the outer gutters.
 const markSide = m => /e/.test(m.tail || '') ? 'r' : /w/.test(m.tail || '') ? 'l' : m.x < 50 ? 'l' : 'r';
 function sizeMarks(id, ratio) {
   const el = document.getElementById(id); if (!el || !VIS[id]) return;
   const { v, first } = VIS[id]; if (!(v.marks || []).length) return;
   const focus = Number(el.closest('article, dialog').dataset.focus);
   el.classList.toggle('dim', !!focus);
+  const inline = v.img && el.closest('.cmp, #viewer');
   const W = 1000, H = W * ratio, px = W / (el.clientWidth || 300); // viewBox units per CSS pixel
   const r = 11 * px, ring = 13 * px, sw = 1.5 * px;
-  const ms = v.marks.map((m, i) => ({ m, n: first + i, side: markSide(m), tx: m.x / 100 * W, ty: m.y / 100 * H }));
+  const ms = v.marks.map((m, i) => ({ m, n: first + i, side: inline ? (m.x < 50 ? 'r' : 'l') : markSide(m), tx: m.x / 100 * W, ty: m.y / 100 * H }));
   for (const side of ['l', 'r']) {
     // Badges stay between the top and bottom edge (centre r from each). If the normal spacing does not
     // fit the picture height, they move closer together and may overlap.
@@ -394,14 +424,26 @@ function sizeMarks(id, ratio) {
   }
   let s = '<svg class="marks" viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">';
   ms.forEach(({ m, n, side, tx, ty, cy }) => {
-    const color = 'var(--' + tagOf(m) + ')', cx = side === 'l' ? -(r + 8 * px) : W + r + 8 * px;
+    const color = 'var(--' + tagOf(m) + ')';
+    // Place the label on the roomier side of the target. The full text stays below the image.
+    let cx = side === 'l' ? -(r + 8 * px) : W + r + 8 * px;
+    let label = String(n);
+    if (inline) {
+      const space = (side === 'l' ? tx : W - tx) / px - 48;
+      const limit = Math.min(26, Math.floor(space / 8));
+      const text = n + ' · ' + m.text;
+      if (limit >= 9) label = text.length > limit ? text.slice(0, limit - 1) + '…' : text;
+      cx = tx + (side === 'l' ? -1 : 1) * (36 + label.length * 4) * px;
+    }
+    const half = Math.max(r, (label.length * 4 + 6) * px);
+    if (inline) cx = Math.max(half, Math.min(cx, W - half));
     const a = Math.atan2(ty - cy, tx - cx);
     s += '<g class="mark' + (focus === n ? ' on' : '') + '" data-n="' + n + '">' +
       '<line x1="' + (cx + Math.cos(a) * r) + '" y1="' + (cy + Math.sin(a) * r) + '" x2="' + (tx - Math.cos(a) * ring) + '" y2="' + (ty - Math.sin(a) * ring) +
       '" stroke="' + color + '" stroke-width="' + sw + '" stroke-linecap="round"/>' +
       '<circle cx="' + tx + '" cy="' + ty + '" r="' + ring + '" fill="none" stroke="' + color + '" stroke-width="' + sw * 1.2 + '"/>' +
-      '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + color + '"/>' +
-      '<text x="' + cx + '" y="' + cy + '" fill="#fff" font-family="ui-monospace,monospace" font-weight="800" font-size="' + r * 1.1 + '" text-anchor="middle" dominant-baseline="central">' + n + '</text></g>';
+      '<rect x="' + (cx - half) + '" y="' + (cy - r) + '" width="' + 2 * half + '" height="' + 2 * r + '" rx="' + r + '" fill="' + color + '"/>' +
+      '<text x="' + cx + '" y="' + cy + '" fill="#fff" font-family="ui-monospace,monospace" font-weight="800" font-size="' + r * 1.1 + '" text-anchor="middle" dominant-baseline="central">' + esc(label) + '</text></g>';
   });
   el.querySelector('svg.marks').outerHTML = s + '</svg>';
 }
@@ -656,7 +698,7 @@ const flags = {
   risk: ['Risk', 'M12 3L1.5 21h21z M12 9v5m0 3v.2'],
   unknown: ['Risk unknown', 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M9 9a3 3 0 1 1 4.5 2.6Q12 12 12 14m0 3v.1'],
   mock: ['Mock', 'M3 5h7v14H3z M14 5h7v14h-7z'],
-  question: ['Open question', 'M4 4h16v13H9l-5 4z M8 9h8m-8 4h5'],
+  question: ['Question', 'M4 4h16v13H9l-5 4z M8 9h8m-8 4h5'],
   info: ['Info', 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 11v5m0-9v.1']
 };
 function flag(b) {
@@ -696,11 +738,10 @@ function block(b, i) {
       VIS[id] = { before: b.before, after: b.after };
       body = '<div class="txt" id="' + id + '"><div class="meta">Loading diff…</div></div>';
     } else {
-      // Align both crops on the same change. Unmarked phone shots default to the footer.
-      const crop = b.after.marks?.[0] ?? b.before.marks?.[0] ?? { x: 50, y: dev === 'phone' ? 100 : 50 };
       body = '<div class="cmp' + fit + (b.before.src || b.after.src ? gut : '') + '">' +
-        visual(b.before, dev, 1, b.before.label || 'Before', open(0), crop) +
-        visual(b.after, dev, afterFirst, b.after.label || 'After', open(1), crop) + '</div>';
+        visual(b.before, dev, 1, b.before.label || 'Before', open(0)) +
+        visual(b.after, dev, afterFirst, b.after.label || 'After', open(1)) +
+        '<div class="tabs">' + switches() + '</div></div>';
     }
     body += notes(b.before, 1) + notes(b.after, afterFirst);
   } else {
@@ -730,9 +771,9 @@ function updateProgress() {
   const total = R.blocks.filter(b => b.options?.length).length;
   const count = R.blocks.filter((b, i) => b.options?.length && picks[i + 1] && !changed.has(i + 1)).length;
   const progress = document.getElementById('progress');
-  progress.style.minWidth = (String(total).length * 2 + 4) + 'ch';
-  progress.textContent = count + ' of ' + total;
-  document.getElementById('next').textContent = count === total ? 'Review →' : 'Next open →';
+  progress.style.minWidth = (String(total).length * 2 + 1) + 'ch';
+  progress.textContent = count + '/' + total;
+  document.getElementById('next').disabled = count === total;
 }
 
 // Jump only on request. Start after the current block, then wrap to earlier open decisions.
@@ -744,6 +785,12 @@ function nextOpen() {
   showReview();
 }
 
+// Both the feed and the viewer keep their own selected side.
+function switches() {
+  return ['Before', 'After'].map((name, j) =>
+    '<button onclick="switchSide(' + j + ', this.closest(&quot;.cmp, dialog&quot;))">' + name + '</button>').join('');
+}
+
 // Keep the full images in the same grid cell. Switching sides or picking never replaces the media.
 function openImage(i, j) {
   navigation++;
@@ -753,31 +800,35 @@ function openImage(i, j) {
   viewer.dataset.i = i;
   viewer.dataset.focus = articles[i].dataset.focus || 0;
   const first = b.kind === 'pick' ? 1 + b.options.slice(0, j).reduce((n, o) => n + (o.marks || []).length, 0) : 1;
-  viewer.innerHTML = '<div class="pane ' + esc(device) + (media.some(v => v.marks?.length) ? ' gut' : '') + '">' +
+  viewer.innerHTML = '<div class="pane ' + esc(device) + (media.some(v => v.src && v.marks?.length) ? ' gut' : '') + '">' +
     media.map((v, side) => visual(v, device, side ? 1 + (b.before.marks || []).length : first) +
       (v.commit ? '<span class="stamp">' + esc(v.commit) + '</span>' : '')).join('') +
     '</div><div class="dock">' + choices(b, i) + '<div class="tabs">' +
-    (pair ? '<button onclick="switchSide(0)">Before</button><button onclick="switchSide(1)">After</button>' : '') +
-    '<button class="close" onclick="viewer.close()">Close</button></div></div>';
+    (pair ? switches() : '') + '<button class="close" onclick="viewer.close()">Close</button></div></div>' +
+    '<div class="keys"></div>';
   viewer.showModal();
   switchSide(pair ? j : 0);
   layout();
+  updateKeys();
 }
 
-function switchSide(side) {
-  const pane = viewer.querySelector('.pane'), top = pane.scrollTop;
-  viewer.querySelectorAll('.fig').forEach((el, j) => {
+function switchSide(side, root = viewer) {
+  const pane = root.querySelector('.pane');
+  const top = pane?.scrollTop;
+  root.querySelectorAll('.fig').forEach((el, j) => {
     el.classList.toggle('inactive', j !== side);
     const stamp = el.nextElementSibling;
     if (stamp?.classList.contains('stamp')) stamp.hidden = j !== side;
   });
-  pane.scrollTop = top; // The browser clamps the offset to the active image's height.
-  viewer.querySelectorAll('.tabs button:not(.close)').forEach((el, j) => el.setAttribute('aria-pressed', j === side));
+  if (pane) pane.scrollTop = top;
+  root.querySelectorAll('.tabs button:not(.close)').forEach((el, j) => el.setAttribute('aria-pressed', j === side));
 }
 viewer.onclose = () => {
+  if (viewer.open) return;
   viewer.querySelectorAll('.vis').forEach(el => delete VIS[el.id]);
   document.getElementById('nav').append(saved);
   viewer.replaceChildren();
+  updateKeys();
 };
 
 function showReview() {
@@ -791,15 +842,16 @@ function renderReview() {
     const outdated = R.blocks.findIndex((b, i) => b.options?.length && changed.has(i + 1));
     const open = R.blocks.filter((b, i) => suggest(i)).length, signoff = isSignoff() && open;
     const unpicked = R.blocks.filter((b, i) => b.options && b.options.length && !picks[i + 1] && !suggest(i)).length;
-    m.innerHTML = '<h1>' + esc(R.title) + ' <span class="muted" style="font-size:15px;font-weight:400">' + esc(R.commit) + '</span></h1><table class="rev">' + R.blocks.map((b, i) => {
-      const p = picks[i + 1], s = suggest(i), o = (p || s) && b.options ? b.options[(p || s).charCodeAt(0) - 65] : null;
-      return '<tr><td><b>' + (i + 1) + '</b></td><td><a href="#' + (i + 1) + '" onclick="go(' + i + ');return false">' + esc(b.title) + '</a><br>' + flag(b) +
-        (later.has(i + 1) ? ' <b>⚑ Later</b>' : '') + (changed.has(i + 1) ? '<div class="change">Changed since review</div>' : '') +
-        (noteText[i + 1] ? '<div class="rnote">' + esc(noteText[i + 1]) + '</div>' : '') + '</td><td>' +
-        (o && p ? '<b>' + p + '</b> ' + esc(o.name) + (b.recommend === p ? ' <span class="star">★</span>' : '')
-          : o ? '<span class="muted">(' + s + ') ' + esc(o.name) + ' ★ – suggested, not saved</span>'
-          : b.options ? '<span class="muted">–</span>' : '<span class="muted">info</span>') + '</td></tr>';
-    }).join('') + '</table>' +
+    m.innerHTML = '<strong>' + esc(R.title) + '</strong> <span class="stamp">' + esc(R.commit) + '</span>' +
+      R.blocks.map((b, i) => {
+        const p = picks[i + 1], s = suggest(i), o = (p || s) && b.options ? b.options[(p || s).charCodeAt(0) - 65] : null;
+        const answer = o && p ? '<b>' + p + '</b> · ' + esc(o.name) + (b.recommend === p ? ' <span class="star">★</span>' : '')
+          : o ? s + ' · ' + esc(o.name) + ' ★ (suggested)' : b.options?.length ? 'Open' : '';
+        return '<div class="rev"><span>' + String(i + 1).padStart(2, '0') + '</span>' + flag(b) + '<span class="answer">' + answer + '</span>' +
+          '<a href="#' + (i + 1) + '" onclick="go(' + i + ');return false">' + esc(b.title) + (later.has(i + 1) ? ' ⚑ Later' : '') + '</a>' +
+          (changed.has(i + 1) ? '<div class="change">Changed since review</div>' : '') +
+          (noteText[i + 1] ? '<div class="rnote">' + esc(noteText[i + 1]) + '</div>' : '') + '</div>';
+      }).join('') +
       (open && !signoff ? '<button class="confirm alt" onclick="confirmAll()">Confirm ' + open + ' suggested pick' + (open > 1 ? 's' : '') + '</button>' : '') +
       (outdated >= 0 ? '<button class="confirm" onclick="go(' + outdated + ')">Review changes</button><p>Pick again on changed blocks before sending.</p>' :
       '<button class="confirm" onclick="sendRound(' + !!signoff + ')">' + (signoff ? 'Confirm and send' : sentAt ? 'Send again' : 'Send to agent') + '</button>' +
@@ -808,9 +860,37 @@ function renderReview() {
           (unpicked ? ' ' + unpicked + ' block' + (unpicked > 1 ? 's have' : ' has') + ' no pick yet.' : '')) + '</p>');
 }
 
-function keys() {
-  return '<div class="keys"><span><kbd>←</kbd><kbd>→</kbd> blocks</span><span><kbd>1</kbd>–<kbd>9</kbd> jump</span><span><kbd>A</kbd>–<kbd>E</kbd> pick</span>' +
-    '<span><kbd>↑</kbd><kbd>↓</kbd> step arrows</span><span><kbd>H</kbd> arrows on/off · hover an image to hide its arrows</span>' + '<span><kbd>F</kbd> after / before / both</span></div>';
+// The footer and help panel describe the shortcuts available in the active view.
+function shortcuts() {
+  if (review.open) return [['Esc', 'Close review']];
+  const i = viewer.open ? +viewer.dataset.i : cur, b = R.blocks[i];
+  const keys = [];
+  if (!viewer.open) keys.push(['← →', 'Blocks'], ['1–9', 'Jump']);
+  if (b?.options?.length) keys.push([b.options.length === 1 ? 'A' : 'A–' + L(b.options.length - 1), 'Pick']);
+  if (b && blockMarks(b).length) {
+    if (!viewer.open || b.kind === 'compare') keys.push(['↑ ↓', 'Step marks']);
+    if ((viewer.open ? viewer : articles[i]).querySelector('.vis')) keys.push(['H', 'Show/hide marks']);
+  }
+  if (b?.kind === 'compare' && !b.before.file) keys.push(['F', 'Compare']);
+  keys.push(viewer.open ? ['Esc', 'Close'] : ['R', 'Review']);
+  return keys;
+}
+
+function updateKeys() {
+  const bar = viewer.open ? viewer.querySelector('.keys') : document.getElementById('keys');
+  const i = viewer.open ? +viewer.dataset.i : cur;
+  bar.innerHTML = '<b>Block ' + (i + 1) + '</b>' +
+    shortcuts().filter(([key]) => key !== '1–9').map(([key, label]) =>
+      '<span><kbd>' + key + '</kbd> ' + label + '</span>').join('') +
+    '<button onclick="showHelp()"><kbd>?</kbd> All keys</button>';
+}
+
+function showHelp() {
+  const i = viewer.open ? +viewer.dataset.i : cur;
+  help.querySelector('.pane').innerHTML = (review.open ? '' : '<p>Block ' + (i + 1) + ' · ' + esc(R.blocks[i]?.title) + '</p>') +
+    shortcuts().map(([key, label]) => '<p>' + (key === 'F' ? 'After, before, return to feed' : label) +
+      '<kbd>' + key + '</kbd></p>').join('') + '<p>Close shortcuts <kbd>Esc</kbd></p>';
+  help.showModal();
 }
 
 // Picks and notes save as per-block patches ({"3": "B"}, null clears), one request at a time, so two open tabs
@@ -904,7 +984,8 @@ function track() {
   if (jumpY === undefined || Math.abs(scrollY - jumpY) > 4) {
     jumpY = undefined;
     const top = document.getElementById('nav').offsetHeight + 2;
-    cur = Math.max(0, articles.findLastIndex(a => a.getBoundingClientRect().top <= top));
+    const i = Math.max(0, articles.findLastIndex(a => a.getBoundingClientRect().top <= top));
+    if (cur !== i) { cur = i; updateKeys(); }
   }
   clearTimeout(positionTimer); positionTimer = setTimeout(remember, 150);
 }
@@ -922,7 +1003,7 @@ async function go(i, push = true, top = null) {
   if (push && location.hash !== '#' + (i + 1)) history.pushState(null, '', '#' + (i + 1));
   if (top === null) articles[i].scrollIntoView();
   else scrollBy(0, articles[i].getBoundingClientRect().top - top);
-  cur = i; jumpY = scrollY;
+  cur = i; jumpY = scrollY; updateKeys();
   remember();
 }
 
@@ -930,6 +1011,7 @@ async function go(i, push = true, top = null) {
 function setFocus(i, n) {
   const max = blockMarks(R.blocks[i]).length; if (!max) return;
   const focus = (n + max + 1) % (max + 1);
+  if (focus) document.body.classList.remove('nomarks');
   const a = articles[i];
   if (a.querySelector('.cmp') && focus) {
     const side = focus <= (R.blocks[i].before.marks || []).length ? 0 : 1;
@@ -941,6 +1023,15 @@ function setFocus(i, n) {
     root.querySelectorAll('.vis').forEach(el => el.classList.toggle('dim', !!focus));
   }
   centerMark();
+  if (focus && !viewer.open) {
+    const target = a.querySelector('.mark.on, .b.on') || a.querySelector('.notes .on');
+    const rect = target?.getBoundingClientRect();
+    if (rect && (rect.top < document.getElementById('nav').offsetHeight ||
+        rect.bottom > innerHeight - document.getElementById('keys').offsetHeight)) {
+      target.scrollIntoView({ block: 'center' });
+      jumpY = scrollY;
+    }
+  }
 }
 // An image can finish loading after the reviewer switches sides or selects another mark.
 function centerMark(img) {
@@ -953,11 +1044,16 @@ function focusMark(mark) {
 }
 
 addEventListener('keydown', e => {
-  if (!R || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('textarea, input, select')) return;
-  const i = viewer.open ? +viewer.dataset.i : cur, b = R.blocks[i], k = e.key;
+  if (!R || !articles.length || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('textarea, input, select')) return;
+  if (help.open || e.isComposing) return;
+  const i = viewer.open ? +viewer.dataset.i : cur, b = R.blocks[i], k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (k === '?') { e.preventDefault(); showHelp(); return; }
   if ((k === 'Enter' || k === ' ') && e.target.closest('button, a, summary')) return;
   if (review.open) return;
-  if (k === 'h' || k === ' ') document.body.classList.toggle('nomarks');
+  if (k === 'h' || k === ' ') {
+    if (!(viewer.open ? viewer : articles[i]).querySelector('.vis')) return;
+    document.body.classList.toggle('nomarks');
+  }
   else if (/^[a-e]$/i.test(k) && b?.options?.[k.toUpperCase().charCodeAt(0) - 65]) pick(i, k.toUpperCase());
   else if (k === 'f' && b?.kind === 'compare' && !b.before.file) {
     if (!viewer.open) openImage(i, 1);
@@ -978,7 +1074,7 @@ addEventListener('keydown', e => {
 let tx0 = null;
 addEventListener('touchstart', e => { tx0 = [e.touches[0].clientX, e.touches[0].clientY]; }, { passive: true });
 addEventListener('touchend', e => {
-  if (!tx0 || viewer.open || review.open) return; const dx = e.changedTouches[0].clientX - tx0[0], dy = e.changedTouches[0].clientY - tx0[1];
+  if (!tx0 || viewer.open || review.open || help.open) return; const dx = e.changedTouches[0].clientX - tx0[0], dy = e.changedTouches[0].clientY - tx0[1];
   if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) go(cur + (dx < 0 ? 1 : -1));
 }, { passive: true });
 addEventListener('resize', () => { if (R) layout(); });

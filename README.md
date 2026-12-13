@@ -67,7 +67,11 @@ decide wait ~/.decision-kit/rounds/shop/2026-12-04-retry-logic
 #     note: Cap the back-off at 4 s.
 ```
 
-Keyboard on desktop: `←`/`→` blocks, `A`–`E` pick, `↑`/`↓` step through arrows, `H` hide arrows, `F` before/after/both. On a phone: swipe between blocks, hold a picture to hide its arrows. A round with «sign-off» in its title preselects the agent's recommendations, so a ship/no-ship review is one tap on «Confirm and send».
+On a phone, switch between the full-width Before and After images. Hold a picture to hide its marks. Swipe between blocks. On desktop, both images appear side by side. Click outside a panel or press `Esc` to close it.
+
+The desktop shortcut bar shows the active block. Press `?` for the available keys. Use `←` and `→` to change blocks, `A`–`E` to pick, `↑` and `↓` to step through marks, `H` to toggle marks, `F` to compare images and `R` to review.
+
+A round with «sign-off» in its title preselects the agent's recommendations. Tap «Confirm and send» to accept them.
 
 ## Look at rounds from your phone
 
