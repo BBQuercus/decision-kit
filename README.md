@@ -76,10 +76,11 @@ The desktop shortcut bar shows the active block. Press `?` for the available key
 | Key | Action |
 | --- | --- |
 | `F` | Open the visible variant, then cycle through the variants. For a before/after pair, open After and flip between the two. |
-| `←` / `→` | Move between blocks. The viewer stays open between image comparisons. |
+| `↑` / `↓` | Move between blocks. The viewer stays open between image comparisons. |
+| `←` / `→` | Move between the variants of a block, or between Before and After. If both images are side by side, open that one. |
 | `N` | Jump to the next open decision. |
 | `A`–`E` | Pick an answer without moving. |
-| `↑` / `↓`, `H` | Step through marks or toggle their visibility. |
+| `M` / `Shift+M`, `H` | Step through marks forwards or backwards, or toggle their visibility. |
 | `G` | Find another round. Type a name, use the arrows and press Enter. |
 | `R`, `Esc` | Review picks or close the current panel. |
 

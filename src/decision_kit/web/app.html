@@ -1061,14 +1061,15 @@ function shortcuts(includeJump = false) {
   const i = activeBlock(), b = R.blocks[i];
   const keys = [];
   if (articles.length) {
-    keys.push(['← →', 'Blocks']);
+    keys.push(['↑ ↓', 'Blocks']);
     keys.push(['N', 'Next open']);
     const last = Math.min(9, articles.length);
     if (includeJump) keys.push([last === 1 ? '1' : '1–' + last, 'Jump']);
   }
+  if (canFlip(b)) keys.push(['← →', hasVariants(b) ? 'Options' : 'Before / After']);
   if (b?.options?.length) keys.push([b.options.length === 1 ? 'A' : 'A–' + L(b.options.length - 1), 'Pick']);
   if (b && blockMarks(b).length) {
-    if (!viewer.open || canFlip(b)) keys.push(['↑ ↓', 'Step marks']);
+    if (!viewer.open || canFlip(b)) keys.push(['M', 'Step marks']);
     if ((viewer.open ? viewer : articles[i]).querySelector('.vis')) keys.push(['H', 'Marks']);
   }
   if (canFlip(b)) keys.push(['F', viewer.open ? 'Flip' : 'Compare']);
@@ -1339,6 +1340,16 @@ function focusMark(mark) {
   setFocus(+mark.closest('article, dialog').dataset.i, +mark.dataset.n);
 }
 
+// Up and down move between blocks; left and right move between the options of one block.
+// The feed can show Before and After side by side, without a switch: then the arrow opens that side.
+function stepSide(i, step) {
+  const root = viewer.open ? viewer : articles[i].querySelector('.variants, .cmp');
+  const last = visuals(R.blocks[i]).length - 1;
+  if (!viewer.open && !root.querySelector('.tabs')?.offsetParent) return openImage(i, step > 0 ? last : 0);
+  const side = Math.min(last, Math.max(0, Number(root.dataset.side) + step));
+  if (side !== Number(root.dataset.side)) switchSide(side, root);
+}
+
 function onShortcut(e) {
   if (!R || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('textarea, input, select')) return;
   if (help.open || rounds.open || e.isComposing) return;
@@ -1357,9 +1368,9 @@ function onShortcut(e) {
   else if (k === 'f' && canFlip(b)) {
     if (!viewer.open) openImage(i);
     else switchSide((Number(viewer.dataset.side) + 1) % visuals(b).length);
-  } else if (k === 'ArrowDown' || k === 'ArrowUp') {
+  } else if (k === 'm') {
     if (!b || !blockMarks(b).length || (viewer.open && !canFlip(b))) return;
-    const step = k === 'ArrowDown' ? 1 : -1;
+    const step = e.shiftKey ? -1 : 1;
     let focus = Number(articles[i].dataset.focus || 0);
     if (!focus && hasVariants(b)) {
       // Start with the visible variant's marks before continuing through the block.
@@ -1368,8 +1379,9 @@ function onShortcut(e) {
       if (count) focus = firstMark(b, side) + (step > 0 ? -1 : count);
     }
     setFocus(i, focus + step);
-  } else if (k === 'ArrowRight') moveTo(i + 1);
-  else if (k === 'ArrowLeft') moveTo(i - 1);
+  } else if (k === 'ArrowDown') moveTo(i + 1);
+  else if (k === 'ArrowUp') moveTo(i - 1);
+  else if ((k === 'ArrowRight' || k === 'ArrowLeft') && canFlip(b)) stepSide(i, k === 'ArrowRight' ? 1 : -1);
   else if (k === 'Enter' && !viewer.open) go(i + 1);
   else if (/^[1-9]$/.test(k) && +k <= articles.length) moveTo(+k - 1);
   else if (k === '0' || k === 'r') showReview();
