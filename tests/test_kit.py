@@ -184,6 +184,15 @@ def test_diff_endpoint_serves_only_files_in_the_round(server: str) -> None:
     assert e.value.code == 404
 
 
+def test_sizes_lists_the_pictures_of_a_round(rounds: Path, server: str) -> None:
+    rdir = rounds / "demo" / "tour"
+    (rdir / "a.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 8 + (640).to_bytes(4) + (480).to_bytes(4))
+    (rounds / "secret.png").write_bytes((rdir / "a.png").read_bytes())
+    visuals = [{"img": "a.png"}, {"img": "../../secret.png"}, {"img": "gone.png"}]
+    edit_spec(rdir, lambda s: s["blocks"].append({"kind": "info", "title": "Shots", "visuals": visuals}))
+    assert json.load(urllib.request.urlopen(server + "sizes")) == {"a.png": [640, 480]}
+
+
 def test_saves_are_per_block_patches_and_only_same_origin(rounds: Path, server: str) -> None:
     assert post(server + "picks", {"1": "A", "2": "B"}) == 200
     assert post(server + "picks", {"2": None, "3": "A"}) == 200  # another tab: clears 2, sets 3, keeps 1
