@@ -35,6 +35,7 @@ nav { position: sticky; top: 0; z-index: 5; background: var(--card); }
 main, .bar { max-width: 1050px; margin: auto; }
 .bar, .by, .end, .side, .tabs, .bar button, .panel-head { display: flex; align-items: center; gap: 8px; }
 .by, .side { overflow-wrap: break-word; }
+.side { flex-wrap: wrap; gap: 0 8px; }
 .by b, .side button, .stamp { flex: none; white-space: nowrap; }
 .bar { height: var(--header); justify-content: space-between; padding: env(safe-area-inset-top) 12px 0; }
 .bar strong { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -188,9 +189,9 @@ dialog[open] { display: flex; flex-direction: column; }
 #viewer .pane.variants { grid-template-rows: auto; align-content: center; align-items: start; }
 #viewer .variants .vis { max-width: calc(100cqh * var(--fit)); }
 /* Pictures of a question show different screens, so each one gets its own full size. */
-.pictures .vis:has(img) { --fit: var(--ratio); }
+.pictures .vis { --fit: var(--ratio); }
 .descriptions > div { grid-area: 1 / 1; }
-#viewer .descriptions > div { max-height: 24dvh; overflow: auto; }
+#viewer .descriptions > div { max-height: 40dvh; overflow: auto; }
 .tabs.views { background: var(--line); border-radius: 14px; padding: 4px; gap: 4px; font-weight: 600; }
 .tabs.views span { padding-inline: 4px; white-space: nowrap; }
 .tabs.views button, #viewer .tabs.views button { flex: 1; min-width: 44px; padding: 0; }
@@ -209,7 +210,7 @@ dialog[open] { display: flex; flex-direction: column; }
   #viewer[open] { width: 100%; display: flex; gap: 6px; padding: 6px 10px max(6px, env(safe-area-inset-bottom)); }
   #viewer .pane { flex: 1; width: 100%; min-height: 0; }
   #viewer .controls { width: 100%; flex: none; }
-  #viewer .controls .q, #viewer .stamp { display: none; }
+  #viewer .controls .q { display: none; }
   #viewer .choices { flex-direction: row; max-height: 21dvh; margin: 0; overflow: auto; }
   #viewer .step { margin-top: 6px; }
   #viewer .tabs button { flex: 1; }
@@ -508,6 +509,7 @@ function sizeFrames(root) {
       vis.style.maxWidth = pane.clientHeight * w / h + 'px';
       vis.style.marginInline = 'auto';
     }
+    vis.style.setProperty('--ratio', w / h);
     const s = vis.getBoundingClientRect().width / w;
     if (!f.firstChild) {
       const fr = document.createElement('iframe');
@@ -555,7 +557,7 @@ function sizeMarks(id, ratio) {
   const W = 1000, H = W * ratio, px = W / (el.clientWidth || 300); // viewBox units per CSS pixel
   const r = 11 * px, ring = 13 * px, sw = 1.5 * px;
   const ms = v.marks.map((m, i) => ({ m, n: first + i, side: markSide(m), tx: m.x / 100 * W, ty: m.y / 100 * H }));
-  if (pins) placePins(ms, W, r);
+  if (pins) placePins(ms, W, H, r);
   else for (const side of ['l', 'r']) {
     const stack = ms.filter(p => p.side === side).sort((a, b) => a.ty - b.ty);
     const step = stack.length > 1 ? Math.min(2 * r + 4 * px, (H - 2 * r) / (stack.length - 1)) : 0;
@@ -578,10 +580,11 @@ function sizeMarks(id, ratio) {
   el.querySelector('svg.marks').outerHTML = s + '</svg>';
 }
 
-// Put each pin head above its spot, or below it at the top edge. A head that would cover another one moves sideways.
-function placePins(ms, W, r) {
+// Put each pin head above its spot, or below it at the top edge, always inside the picture.
+// A head that would cover another one moves sideways.
+function placePins(ms, W, H, r) {
   ms.forEach((p, i) => {
-    p.cy = p.ty + (p.ty < 3 * r ? 2 : -2) * r;
+    p.cy = Math.max(r, Math.min(p.ty + (p.ty < 3 * r && p.ty < H / 2 ? 2 : -2) * r, H - r));
     const x = Math.max(r, Math.min(p.tx, W - r)), step = (x > W / 2 ? -.5 : .5) * r;
     for (p.cx = x; p.cx >= r && p.cx <= W - r && ms.slice(0, i).some(q => Math.hypot(q.cx - p.cx, q.cy - p.cy) < 2.2 * r);) p.cx += step;
     p.cx = Math.max(r, Math.min(p.cx, W - r));
@@ -895,7 +898,7 @@ function block(b, i) {
     if (b.visual) body += '<div class="solo' + (b.visual.file ? '' : fit) + gut + '">' +
       visual(b.visual, dev, 1, b.visual.label, b.visual.file ? '' : open(0)) + notes(b.visual, 1) + '</div>';
   }
-  const head = b.commit || b.after?.commit || (b.visual || b.visuals?.[0])?.commit || R.commit;
+  const head = b.commit || b.after?.commit || b.visual?.commit || R.commit;
   return '<article data-i="' + i + '"><div class="copy"><div class="by"><b>' + String(k).padStart(2, '0') + '</b>' +
     '<span>' + esc(b.pr || R.project) + (head ? ' · <span class="stamp" title="' + esc(head) + '">' + sha(head) + '</span>' : '') +
     '</span>' + flag(b) + '</div>' +
@@ -956,11 +959,13 @@ function switches(b) {
       ' onclick="switchSide(' + j + ', this.closest(&quot;.cmp, dialog&quot;), this)">' + name + '</button>').join('') + '</div>';
 }
 
-function descriptions(b, enlarged = false) {
-  return '<div class="descriptions" aria-live="polite">' + visuals(b).map((o, j) =>
-    '<div>' + (enlarged ? '<strong>' + esc(viewName(b, j)) + '</strong>' : '') +
-    (o.desc ? '<div class="muted">' + rich(o.desc) + '</div>' : '') + notes(o, firstMark(b, j)) + '</div>'
-  ).join('') + '</div>';
+// The text of each picture in `shown`: name, description and marks. switchSide() shows the one for the visible picture.
+function descriptions(b, shown = visuals(b), named = false) {
+  return '<div class="descriptions" aria-live="polite">' + shown.map(o => {
+    const j = visuals(b).indexOf(o);
+    return '<div>' + (named ? '<strong>' + esc(viewName(b, j)) + '</strong>' : '') +
+      (o.desc ? '<div class="muted">' + rich(o.desc) + '</div>' : '') + notes(o, firstMark(b, j)) + '</div>';
+  }).join('') + '</div>';
 }
 
 // Keep the full images in the same grid cell. Switching sides or picking never replaces the media.
@@ -980,7 +985,7 @@ function openImage(i, j) {
     media.map((v, side) => visual(v, device, firstMark(b, media.length > 1 ? side : j))).join('') +
     '</div>' + (media.length > 1 ? switches(b) : '') +
     '<div class="controls">' + (b.question ? '<div class="q">' + rich(b.question) + '</div>' : '') +
-    (variants ? descriptions(b, true) : '') +
+    (variants || media.some(v => v.marks?.length) ? descriptions(b, media, variants) : '') +
     choices(b, i) + '<div class="step"><button onclick="moveTo(' + (i - 1) + ')"' + (i ? '' : ' disabled') +
     '>← Prev</button><button onclick="nextOpen()">Next open</button><button onclick="moveTo(' + (i + 1) +
     ')"' + (i + 1 === articles.length ? ' disabled' : '') + '>Next →</button></div></div>' +

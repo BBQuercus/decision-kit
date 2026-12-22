@@ -212,6 +212,12 @@ def test_wide_pairs_use_the_window_and_pins_stay_on_their_picture(browser):
         assert picture["x"] - 2 <= head["x"] and head["x"] + head["width"] <= picture["x"] + picture["width"] + 2
         assert picture["y"] - 2 <= head["y"] and head["y"] + head["height"] <= picture["y"] + picture["height"] + 2
         assert all(abs(head["x"] - o["x"]) + abs(head["y"] - o["y"]) > head["width"] * 0.8 for o in heads[:i])
+
+    # Enlarged, the pins still have their texts next to the picture, for the visible side only.
+    page.keyboard.press("f")
+    assert page.locator("#viewer").get_by_text("Mark 50 50").is_visible()
+    page.keyboard.press("f")
+    assert not page.locator("#viewer").get_by_text("Mark 50 50").is_visible()
     page.close()
 
 
@@ -219,19 +225,23 @@ def test_a_question_flips_through_its_pictures_without_an_answer(browser):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     visuals = [
         {"img": "800.svg", "label": "iPad"},
+        {"src": "mock.html", "label": "Mock"},
         {"img": "250.svg", "label": "Mac", "marks": [{"x": 9, "y": 9, "text": "Cut off"}]},
     ]
     options = [{"name": "Do"}, {"name": "Skip"}]
-    writes = load(page, [{"kind": "question", "title": "Words break", "visuals": visuals, "options": options}])
+    question = {"kind": "question", "title": "Words break", "device": "desktop"}
+    writes = load(page, [question | {"visuals": visuals, "options": options}])
     feed = page.locator("article")
-    assert feed.locator(".tabs button").all_inner_texts() == ["1", "2"]
+    assert feed.locator(".tabs button").all_inner_texts() == ["1", "2", "3"]
     page.keyboard.press("ArrowRight")
-    assert feed.locator("figcaption:visible").inner_text().startswith("2 · Mac")
+    # The upright picture shrinks neither the desktop mock nor the wide picture.
+    assert feed.locator(".vis:visible").bounding_box()["width"] > 550
+    page.keyboard.press("ArrowRight")
+    assert feed.locator("figcaption:visible").inner_text().startswith("3 · Mac")
     assert feed.get_by_text("Cut off").is_visible()
-    # The upright picture next to it does not shrink the wide one.
     assert feed.locator(".vis:visible").bounding_box()["width"] > 550
     page.keyboard.press("f")
-    assert page.locator("#viewer .tabs [aria-pressed=true]").inner_text() == "2"
+    assert page.locator("#viewer .tabs [aria-pressed=true]").inner_text() == "3"
     assert not writes
     page.keyboard.press("b")
     page.evaluate("saving")

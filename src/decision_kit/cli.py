@@ -596,7 +596,7 @@ def block_commits(spec: Round) -> dict[str, str]:
     return {
         str(n): b.get("commit")
         or b.get("after", {}).get("commit")
-        or (b.get("visual") or next(iter(b.get("visuals", [])), {})).get("commit")
+        or b.get("visual", {}).get("commit")
         or spec["commit"]
         for n, b in enumerate(spec["blocks"], 1)
         if b.get("options")
