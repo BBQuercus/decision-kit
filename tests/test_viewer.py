@@ -224,6 +224,14 @@ def test_wide_pairs_use_the_window_and_pins_stay_on_their_picture(browser):
     page.close()
 
 
+def test_a_text_question_uses_the_width_and_keeps_its_choices_beside_it(browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    load(page, [{"kind": "question", "title": "Ship", "question": "Why? " * 60, "options": [{"name": "Yes"}]}])
+    text, choice = page.locator(".q").bounding_box(), page.locator(".choice").bounding_box()
+    assert text["width"] > 550 and choice["x"] > text["x"] + text["width"] and choice["y"] < text["y"] + text["height"]
+    page.close()
+
+
 def test_a_wide_picture_grows_beside_its_text_and_thin_strips_stack(browser):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     single = {"kind": "question", "title": "Desk", "device": "desktop", "visual": {"img": "250.svg"}}
