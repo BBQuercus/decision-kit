@@ -82,6 +82,22 @@ def test_check_covers_several_pictures_wide_images_and_one_word_marks(rounds: Pa
     assert any("2-4 images" in e for e in errors) and any("not a text file" in e for e in errors), errors
 
 
+def test_check_warns_about_long_questions_and_full_commit_ids(rounds: Path) -> None:
+    rdir, sha = rounds / "demo" / "tour", "0123456789" * 4
+    link = f'<a href="https://example.org/{sha}">{sha[:7]}</a>'
+    texts = [
+        {"question": "<b>x</b>" * 400},
+        {"question": "x" * 401},
+        {"why": f"See {sha}."},
+        {"body": link + "x" * 120},
+    ]
+    blocks = [{"kind": "info", "title": "Text", "body": "y" * 120} | t for t in texts]
+    edit_spec(rdir, lambda s: s.update(blocks=blocks))
+    errors, warns = cli.check_round(rdir)
+    assert not errors
+    assert len(warns) == 2 and "block 2: the question has 401" in warns[0] and "block 3: a full commit" in warns[1]
+
+
 def test_text_diff_lines_turns_replace_into_delete_then_insert() -> None:
     ops = cli.text_diff("a\nb\nc\n", "a\nB\nc\nd\n", "lines")
     assert [(o["op"], o["a0"], o["b0"], o["items"]) for o in ops] == [
@@ -182,6 +198,19 @@ def test_diff_endpoint_serves_only_files_in_the_round(server: str) -> None:
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(server + "diff?by=lines&a=../../../etc/passwd&b=client_after.py")
     assert e.value.code == 404
+
+
+def test_sizes_lists_the_pictures_of_a_round(rounds: Path, server: str) -> None:
+    rdir = rounds / "demo" / "tour"
+    (rdir / "a.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 8 + (640).to_bytes(4) + (480).to_bytes(4))
+    (rdir / "cut.png").write_bytes((rdir / "a.png").read_bytes()[:12])
+    jpeg = b"\xff\xc0\0\x11\x08" + (300).to_bytes(2) + (400).to_bytes(2) + b"\0" * 9
+    (rdir / "b.jpg").write_bytes(b"\xff\xd8" + jpeg)
+    (rdir / "phone.jpg").write_bytes(b"\xff\xd8\xff\xe1\0\x08Exif\0\0" + jpeg)
+    (rounds / "secret.png").write_bytes((rdir / "a.png").read_bytes())
+    visuals = [{"img": n} for n in ("a.png", "cut.png", "b.jpg", "phone.jpg", "../../secret.png", "gone.png")]
+    edit_spec(rdir, lambda s: s["blocks"].append({"kind": "info", "title": "Shots", "visuals": visuals}))
+    assert json.load(urllib.request.urlopen(server + "sizes")) == {"a.png": [640, 480], "b.jpg": [400, 300]}
 
 
 def test_saves_are_per_block_patches_and_only_same_origin(rounds: Path, server: str) -> None:

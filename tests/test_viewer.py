@@ -16,7 +16,7 @@ def browser():
             yield chromium
 
 
-def load(page, blocks):
+def load(page, blocks, sizes=None):
     """Serve synthetic mocks and capture any write without running a server."""
     writes = []
 
@@ -29,6 +29,8 @@ def load(page, blocks):
             return route.fulfill(path=APP, content_type="text/html")
         elif path == "round.json":
             return route.fulfill(json={"title": "Layouts", "blocks": blocks})
+        elif path == "sizes":
+            return route.fulfill(json=sizes or {})
         elif path == "notes":
             return route.fulfill(json={"1": "Draft"})
         elif path.endswith(".svg"):
@@ -222,6 +224,25 @@ def test_wide_pairs_use_the_window_and_pins_stay_on_their_picture(browser):
     page.close()
 
 
+def test_a_wide_picture_grows_beside_its_text_and_thin_strips_stack(browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    single = {"kind": "question", "title": "Desk", "device": "desktop", "visual": {"img": "250.svg"}}
+    strips = {
+        "kind": "compare",
+        "title": "Bar",
+        "device": "desktop",
+        "before": {"img": "40.svg"},
+        "after": {"img": "40.svg"},
+    }
+    load(page, [single, strips], {"250.svg": [390, 250], "40.svg": [390, 40]})
+    page.wait_for_function("document.querySelector('main img').complete")
+    text, picture = page.locator(".copy").first.bounding_box(), page.locator(".vis").first.bounding_box()
+    assert picture["width"] > 1000 and picture["x"] > text["x"] + text["width"]
+    before, after = (v.bounding_box() for v in page.locator("article").nth(1).locator(".vis").all())
+    assert before["width"] > 1300 and after["x"] == before["x"] and after["y"] > before["y"] + before["height"]
+    page.close()
+
+
 def test_a_question_flips_through_its_pictures_without_an_answer(browser):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     visuals = [
@@ -268,4 +289,41 @@ def test_a_question_with_pictures_names_its_answers_on_a_phone(browser):
     # Six pins on a long, narrow picture still find a place each.
     heads = [c.bounding_box() for c in page.locator("article").nth(1).locator(".mark circle:visible").all()]
     assert len({(round(h["x"]), round(h["y"])) for h in heads}) == 6
+    page.close()
+
+
+def test_pictures_keep_their_place_and_load_when_they_come_near(browser):
+    page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    pair = {"kind": "compare", "title": "Pair", "before": {"img": "700.svg"}, "after": {"img": "800.svg"}}
+    far = pair | {"before": {"img": "701.svg"}, "after": {"img": "801.svg"}}
+    asked, waiting = [], []
+    page.on("request", lambda r: asked.append(r.url.split("/")[-1]))
+    load(page, [pair] * 8 + [far], {f"{h}.svg": [390, h] for h in (700, 701, 800, 801)})
+    height = page.evaluate("document.documentElement.scrollHeight")
+    page.wait_for_function("document.querySelector('main img').naturalWidth")
+    assert not {"701.svg", "801.svg"} & set(asked)
+
+    # The hidden Before loads although After is still on its way.
+    page.route("**/801.svg", lambda route: waiting.append(route))
+    page.evaluate("document.querySelectorAll('article')[8].scrollIntoView()")
+    page.wait_for_function("document.querySelectorAll('article')[8].querySelector('img').naturalWidth")
+    assert waiting and page.evaluate("document.documentElement.scrollHeight") == height
+    waiting[0].abort()
+
+    # The keys act on the block that fills the screen, also while the end of the one above is still visible.
+    page.evaluate("scrollTo(0, document.querySelectorAll('article')[3].getBoundingClientRect().top + scrollY - 200)")
+    page.wait_for_function("document.querySelector('#keys b').textContent === 'Block 4'")
+    page.close()
+
+
+def test_keys_act_on_a_short_block_at_the_top_and_not_on_the_next_one(browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 1200})
+    short = {"kind": "question", "title": "Ship", "options": [{"name": "Yes"}]}
+    load(page, [short] * 12)
+    assert page.locator("article").nth(4).bounding_box()["height"] < 300
+    for y in (4, 10):  # a few pixels before and after the exact place
+        page.evaluate(
+            "y => scrollTo(0, document.querySelectorAll('article')[4].offsetTop - nav.offsetHeight - 7 + y)", y
+        )
+        page.wait_for_function("document.querySelector('#keys b').textContent === 'Block 5'")
     page.close()

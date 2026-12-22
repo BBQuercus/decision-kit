@@ -36,10 +36,10 @@ Use a round when the human must see something to decide: a UI change, a refactor
 - At most 5 options per block (keys A–E). Give options plain names («Dropdown», not «A – Dropdown»): the page adds the letter.
 - Refer to blocks and options by position in chat: «2» is block 2, «2B» is its option B.
 - If every `pick` option has an `img` or `src`, **View** switches variants in one frame. Press F to enlarge and cycle through them. A–E still pick an answer. Use each option’s `desc` and marks to explain the difference.
-- On a phone, `compare` starts with After. Desktop shows both images side by side; a `tablet` or `desktop` pair takes the full window width, so set `device`. Tap an image to fit it above the controls. Press F to flip, N for the next open decision or G to find another round. Hover or hold to hide the marks. The picture carries only numbered pins; the mark texts are in the list below.
+- On a phone, `compare` starts with After. Desktop shows both images side by side, and two thin strips (more than 4:1, such as a toolbar) one above the other. `tablet` and `desktop` pictures take the full window width in every kind of block, so set `device`. Tap an image to fit it above the controls. Press F to flip, N for the next open decision or G to find another round. Hover or hold to hide the marks. The picture carries only numbered pins; the mark texts are in the list below.
 - Two text files show one diff. Code uses a unified diff, Markdown uses a redline, and tables match rows by their first column.
 - In a `compare` block, and in every block of a round whose title or folder contains «sign-off», the page shows `recommend` as a dashed suggestion. In a sign-off round, one «Confirm and send» button saves all suggestions and sends. Set `recommend` there only when you would ship it.
-- `question`, `why` and option `desc` are plain text with a few inline tags allowed: `<b>`, `<i>`, `<em>`, `<strong>`, `<code>`, `<br>`. Other tags show as text.
+- `question`, `why` and option `desc` are plain text with a few inline tags allowed: `<b>`, `<i>`, `<em>`, `<strong>`, `<code>`, `<br>`. Other tags show as text. Keep `question` under 400 characters, and write a commit as 7 characters; the full ID belongs in the block’s `commit`.
 - `info` bodies are trusted HTML. Keep them short; the page scrolls only vertically, so never put a sideways scroller in them.
 - A mock can save data for you: a `POST` of JSON to `data/<name>.json` (relative to the page) lands in the round folder. Only the round's own pages may write.
 

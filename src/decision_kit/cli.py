@@ -151,12 +151,16 @@ def url_for(rdir: Path) -> str:
 
 
 def image_size(path: Path) -> tuple[int, int] | None:
-    """Width/height from a PNG or JPEG header, (1, 1) for WebP/SVG, None if the file is not a readable image."""
-    data = path.read_bytes()[: 64 * 1024]
-    if data[:8] == b"\x89PNG\r\n\x1a\n":
+    """Width/height from a PNG or JPEG header, (1, 1) if not parsed (WebP, SVG, a photo that EXIF may rotate),
+    None if the file is not a readable image."""
+    with path.open("rb") as f:
+        data = f.read(64 * 1024)
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
         w, h = struct.unpack(">II", data[16:24])
         return w, h
     if data[:2] == b"\xff\xd8":
+        if b"Exif\0" in data:
+            return 1, 1
         i = 2
         while i + 9 < len(data):
             if data[i] != 0xFF:
@@ -170,6 +174,23 @@ def image_size(path: Path) -> tuple[int, int] | None:
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP" or b"<svg" in data[:2048]:
         return 1, 1  # accepted, size not parsed
     return None
+
+
+def image_sizes(rdir: Path, spec: Round) -> dict[str, tuple[int, int]]:
+    """The size of every PNG and JPEG a round shows. The page reserves their space before they load."""
+    sizes = {}
+    for b in spec["blocks"]:
+        for v in (b.get("before"), b.get("after"), b.get("visual"), *b.get("visuals", []), *b.get("options", [])):
+            path = inside(rdir, v["img"]) if v and v.get("img") else None
+            size = image_size(path) if v and path else None
+            if v and size and size != (1, 1):
+                sizes[v["img"]] = size
+    return sizes
+
+
+def plain(text: object) -> str:
+    """The text a reader sees: without tags, their attributes and entities."""
+    return html.unescape(re.sub(r"<[^>]*>", "", str(text or ""))).strip()
 
 
 def check_round(rdir: Path) -> tuple[list[str], list[str]]:
@@ -274,13 +295,18 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
                 visual(f"{where} visual {i}", v, need=True)
                 if "file" in v:
                     errors.append(f"{where} visual {i}: 'visuals' takes 'img' or 'src', not a text file")
+        length = len(plain(b.get("question")))
+        if length > 400:
+            warns.append(
+                f"{where}: the question has {length} characters – cut it to 400, or move details to an info block"
+            )
+        texts = [b.get(k) for k in ("question", "why", "body")] + [o.get("desc") for o in opts]
+        if any(re.search(r"(?i)\b[0-9a-f]{40}\b", plain(t)) for t in texts):
+            warns.append(
+                f"{where}: a full commit ID in the text – write 7 characters, the full one belongs in 'commit'"
+            )
         # A section header («Proposals:», «Part 2») is a page with nothing to see or decide.
-        if (
-            kind == "info"
-            and not opts
-            and not b.keys() & {"visual", "visuals"}
-            and len(html.unescape(re.sub(r"<[^>]*>", "", str(b.get("body") or ""))).strip()) < 120  # shown text
-        ):
+        if kind == "info" and not opts and not b.keys() & {"visual", "visuals"} and len(plain(b.get("body"))) < 120:
             warns.append(f"{where}: info block with almost no content – drop it; say it in the next question")
     return errors, warns
 
@@ -614,8 +640,9 @@ PATCH_VALUE = {"picks": re.compile(r"[A-Z]"), "notes": re.compile(r".*", re.S)}
 
 class Handler(BaseHTTPRequestHandler):
     """GET / (round index), /r/<project>/<round>/ (the page), /r/…/<file>, /r/…/diff?a=&b=&by=,
-    /r/…/picks|notes|done; POST /r/…/picks and /r/…/notes (per-block patches), /r/…/done (the Send button),
-    /r/…/data/<name>.json (what an interactive mock saves). Every path resolves inside the round folder."""
+    /r/…/picks|notes|done, /r/…/sizes (of its pictures); POST /r/…/picks and /r/…/notes (per-block patches),
+    /r/…/done (the Send button), /r/…/data/<name>.json (what an interactive mock saves).
+    Every path resolves inside the round folder."""
 
     def round_dir(self) -> tuple[Path, str] | None:
         """The resolved round folder and the decoded rest of the path, or None if it is not a round."""
@@ -662,6 +689,9 @@ class Handler(BaseHTTPRequestHandler):
                 changed = changed_picks(rdir, json.loads(body), picks)
                 headers = {"X-Changed-Blocks": ",".join(changed), "X-Round-Rev": round_rev(rdir, body)}
             return self.send(200, json.dumps(picks).encode(), "application/json", headers)
+        if rest == "sizes":
+            sizes = image_sizes(rdir, json.loads((rdir / "round.json").read_bytes()))
+            return self.send(200, json.dumps(sizes).encode(), "application/json")
         if rest in ("notes", "done"):
             p = inside(rdir, f"{rest}.json")
             return self.send(200, p.read_bytes() if p else b"{}", "application/json")

@@ -58,6 +58,8 @@ main, .bar { max-width: 1050px; margin: auto; }
 
 article { scroll-margin-top: var(--header); padding: 22px var(--frame); }
 .by { color: var(--muted); }
+/* One line: a commit that does not fit beside the project moves to a second line, which is cut off. */
+.by > span:not(.flag) { display: flex; flex-wrap: wrap; column-gap: 8px; flex: 1; height: 1.45em; overflow: hidden; }
 .by b { color: var(--ok); }
 .flag { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-weight: 600; color: var(--muted); }
 .by .flag { margin-left: auto; }
@@ -142,10 +144,11 @@ body.nomarks svg.marks, .vis.peek svg.marks { opacity: 0; }
   .side, .cards small { padding-inline: 0; }
   .cards .txt, .cards .notes { margin-inline: 0; }
   .shot { border-radius: 12px; }
-  /* A tablet or desktop pair takes the window width, with the text and the choices above it. Other blocks keep their width. */
-  body:has(.cmp.wide:not(.variants)) :is(main, .bar) { max-width: 1400px; }
-  article { max-width: 1050px; }
-  article:has(.cmp.wide:not(.variants)) { max-width: none; grid-template: auto auto / repeat(2, minmax(0, 1fr)); gap: 8px 24px; }
+  /* Tablet and desktop pictures take the window width. A single picture keeps the text at its left, a pair has it above. */
+  body:has(.wide) :is(main, .bar) { max-width: 1400px; }
+  article:not(:has(.wide)) { max-width: 1050px; }
+  .cmp.strips { grid-template-columns: minmax(0,1fr); gap: 8px; }
+  article:has(.cmp.wide:not(.variants)) { grid-template: auto auto / repeat(2, minmax(0, 1fr)); gap: 8px 24px; }
   article:has(.cmp.wide:not(.variants)) .view { grid-area: 2 / 1 / 3 / 3; }
   article:has(.cmp.wide:not(.variants)) .actions { grid-area: 1 / 2; padding-top: 20px; }
   article:has(.cmp.wide:not(.variants)) .choices { flex-direction: row; }
@@ -360,7 +363,7 @@ function rich(s) {
 const TAGS = ['changed', 'look', 'critique'], tagOf = m => TAGS.includes(m.tag) ? m.tag : 'changed';
 // A file name from round.json as a URL path: each segment encoded, so spaces, # and ? load the right file.
 const enc = f => String(f).split('/').map(encodeURIComponent).join('/');
-let R, REV = '', picksRev, picks = {}, noteText = {}, sentAt = null, cur = 0;
+let R, SIZES = {}, REV = '', picksRev, picks = {}, noteText = {}, sentAt = null, cur = 0;
 const changed = new Set();
 const viewer = document.getElementById('viewer'), review = document.getElementById('review');
 const help = document.getElementById('help'), rounds = document.getElementById('rounds');
@@ -392,7 +395,7 @@ function remember() {
 }
 
 // REV protects writes from a tab opened before the agent updated the round.
-Promise.all(['round.json', 'picks', 'notes', 'done'].map(async url => {
+Promise.all(['round.json', 'picks', 'notes', 'done', 'sizes'].map(async url => {
   const r = await fetch(url);
   if (url === 'round.json') REV = r.headers.get('X-Round-Rev') || '';
   if (url === 'picks') {
@@ -400,12 +403,12 @@ Promise.all(['round.json', 'picks', 'notes', 'done'].map(async url => {
     (r.headers.get('X-Changed-Blocks') || '').split(',').filter(Boolean).forEach(k => changed.add(+k));
   }
   return r.json();
-})).then(([spec, p, nt, dn]) => {
+})).then(([spec, p, nt, dn, sizes]) => {
   if (picksRev && picksRev !== REV) {
     document.getElementById('m').innerHTML = '<p>The round changed. <a href="">Reload the round</a></p>';
     return;
   }
-  R = spec; picks = p; noteText = nt; document.title = R.title;
+  R = spec; picks = p; noteText = nt; SIZES = sizes; document.title = R.title;
   sentAt = 'answer' in dn && dn.rev === REV ? dn.at : null;
   R.blocks.forEach(b => { if (b.recommend) b.recommend = String(b.recommend).toUpperCase(); });
   document.querySelector('.bar strong').textContent = R.title;
@@ -430,6 +433,7 @@ Promise.all(['round.json', 'picks', 'notes', 'done'].map(async url => {
     const images = [...a.querySelectorAll('img')].filter(img => img.loading !== 'lazy');
     return Promise.all([fillTexts(a), ...images.map(img => img.decode().catch(() => {}))]);
   });
+  articles.forEach(a => nearby.observe(a));
   addEventListener('scroll', track, { passive: true });
   addEventListener('pagehide', remember);
   if (linked) go(link, false);
@@ -473,13 +477,22 @@ function visual(v, device, firstMark, caption, open = '') {
   const id = 'v' + Math.random().toString(36).slice(2);
   VIS[id] = { v, first: firstMark };
   if (v.file) return start + '<div class="txt" id="' + id + '"><div class="meta">Loading ' + esc(v.file) + '…</div></div></figure>';
-  const media = v.img ? '<img src="' + src + '" alt="' + label + '" onload="imageLoaded(this)">'
+  // In the feed, a picture with a known size keeps its space and waits for `nearby`.
+  const size = SIZES[v.img];
+  const media = v.img ? '<img src="' + src + '" alt="' + label + '" onload="imageLoaded(this)"' +
+      (size ? ' width="' + size[0] + '" height="' + size[1] + '"' + (open ? ' loading="lazy"' : '') : '') + '>'
     : '<div class="frame" data-src="' + src + '" data-device="' + device + '"></div>';
   const button = open && (v.img || v.name);
   return start + '<div class="vis" id="' + id + '">' +
     (button ? '<button class="shot" aria-label="Full image – ' + label + '" onclick="' + open + '">' + media + '</button>' : media) +
     '<svg class="marks"></svg></div></figure>';
 }
+
+// All pictures of a block load when it comes near, also the hidden sides that lazy loading alone would skip.
+const nearby = new IntersectionObserver(entries => entries.filter(e => e.isIntersecting).forEach(e => {
+  nearby.unobserve(e.target);
+  e.target.querySelectorAll('img[loading=lazy]').forEach(img => { img.loading = 'eager'; });
+}), { rootMargin: '1500px 0px' });
 
 // Only variants need to refit their neighbours when an image arrives.
 function imageLoaded(img) {
@@ -488,11 +501,13 @@ function imageLoaded(img) {
   else sizeImage(img);
 }
 
+// Width / height of a picture, from the server until it has loaded. NaN if nobody knows it yet.
+const ratioOf = img => img.naturalWidth ? img.naturalWidth / img.naturalHeight : img.getAttribute('width') / img.getAttribute('height');
 function sizeImage(img) {
-  const el = img.closest('.vis');
-  if (!el || !img.naturalWidth) return;
-  el.style.setProperty('--ratio', img.naturalWidth / img.naturalHeight);
-  sizeMarks(el.id, img.naturalHeight / img.naturalWidth);
+  const el = img.closest('.vis'), ratio = ratioOf(img);
+  if (!el || !ratio) return;
+  el.style.setProperty('--ratio', ratio);
+  sizeMarks(el.id, 1 / ratio);
 }
 
 // HTML mocks render at true device size, scaled to the column width.
@@ -530,7 +545,7 @@ function sizeFrames(root) {
 function layout(root = document) {
   // Use the narrowest aspect ratio for the whole set, including late-loading screenshots.
   root.querySelectorAll('.variants').forEach(group => {
-    const ratios = [...group.querySelectorAll('img')].filter(img => img.naturalWidth).map(img => img.naturalWidth / img.naturalHeight);
+    const ratios = [...group.querySelectorAll('img')].map(ratioOf).filter(Boolean);
     const frame = group.querySelector('.frame');
     if (frame) {
       const [w, h] = DEVICE[frame.dataset.device] || DEVICE.phone;
@@ -539,7 +554,7 @@ function layout(root = document) {
     if (ratios.length) group.style.setProperty('--fit', Math.min(...ratios));
   });
   sizeFrames(root);
-  root.querySelectorAll('.vis img').forEach(img => { if (img.complete && img.naturalWidth) sizeImage(img); });
+  root.querySelectorAll('.vis img').forEach(sizeImage);
 }
 
 // Each mark is a numbered pin on the picture. The tip ends 4 px before the spot, so it does not cover a small
@@ -875,7 +890,9 @@ function block(b, i) {
       VIS[id] = { before: b.before, after: b.after };
       body = '<div class="txt" id="' + id + '"><div class="meta">Loading diff…</div></div>';
     } else {
-      body = '<div class="cmp' + fit + '">' +
+      // Two thin strips, such as a toolbar, stand one above the other: side by side they get too small.
+      const thin = v => SIZES[v.img]?.[0] > 4 * SIZES[v.img]?.[1];
+      body = '<div class="cmp' + fit + (thin(b.before) && thin(b.after) ? ' strips' : '') + '">' +
         visual(b.before, dev, 1, b.before.label || 'Before', open(0)) +
         visual(b.after, dev, afterFirst, b.after.label || 'After', open(1)) +
         switches(b) + '</div>';
@@ -888,7 +905,7 @@ function block(b, i) {
   }
   const head = b.commit || b.after?.commit || b.visual?.commit || R.commit;
   return '<article data-i="' + i + '"><div class="copy"><div class="by"><b>' + String(k).padStart(2, '0') + '</b>' +
-    '<span>' + esc(b.pr || R.project) + (head ? ' · <span class="stamp" title="' + esc(head) + '">' + sha(head) + '</span>' : '') +
+    '<span>' + esc(b.pr || R.project) + (head ? '<span class="stamp" title="' + esc(head) + '">' + sha(head) + '</span>' : '') +
     '</span>' + flag(b) + '</div>' +
     (changed.has(k) ? '<div class="change">Changed since review</div>' : '') +
     '<h2>' + esc(b.title) + '</h2>' + (b.question ? '<div class="q muted">' + rich(b.question) + '</div>' : '') +
@@ -1278,8 +1295,11 @@ function track() {
   // Chromium can adjust the bottom position as it unloads embedded frames.
   if (jumpY === undefined || Math.abs(scrollY - jumpY) > 4) {
     jumpY = undefined;
-    const top = document.getElementById('nav').offsetHeight + 2;
-    const i = Math.max(0, articles.findLastIndex(a => a.getBoundingClientRect().top <= top));
+    // The keys act on the first block whose title shows in the top third of the window, not on the rest of the one
+    // above it. Without a title there, they act on the block that fills the window.
+    const header = document.getElementById('nav').offsetHeight, tops = articles.map(a => a.getBoundingClientRect().top);
+    const title = tops.findIndex(top => top > header - 16 && top <= innerHeight / 3);
+    const i = title < 0 ? Math.max(0, tops.findLastIndex(top => top <= header)) : title;
     if (cur !== i) { cur = i; updateKeys(); }
   }
   clearTimeout(positionTimer); positionTimer = setTimeout(remember, 150);
@@ -1398,7 +1418,7 @@ addEventListener('touchend', e => {
   if (!tx0 || viewer.open || review.open || help.open || rounds.open) return; const dx = e.changedTouches[0].clientX - tx0[0], dy = e.changedTouches[0].clientY - tx0[1];
   if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) go(cur + (dx < 0 ? 1 : -1));
 }, { passive: true });
-addEventListener('resize', () => { if (R) layout(); });
+addEventListener('resize', () => { if (R) { layout(); track(); } });
 addEventListener('hashchange', () => { if (R) go(+location.hash.slice(1) - 1, false); });
 // Touch has no hover: holding a finger on an image hides its arrows until release (the CSS turns off the iOS image preview).
 addEventListener('pointerdown', e => { const v = e.pointerType === 'touch' && e.target.closest('.vis'); if (v) v.classList.add('peek'); });
