@@ -1,0 +1,133 @@
+"""Browser checks for the single-file viewer. All round requests stay in memory."""
+
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+
+playwright = pytest.importorskip("playwright.sync_api")
+APP = Path(__file__).parents[1] / "src/decision_kit/web/app.html"
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with playwright.sync_playwright() as pw:
+        with pw.chromium.launch() as chromium:
+            yield chromium
+
+
+def load(page, blocks):
+    """Serve synthetic mocks and capture any write without running a server."""
+    writes = []
+
+    def respond(route):
+        request = route.request
+        path = urlsplit(request.url).path.split("/")[-1]
+        if request.method != "GET":
+            writes.append((path, request.post_data_json))
+        elif not path:
+            return route.fulfill(path=APP, content_type="text/html")
+        elif path == "round.json":
+            return route.fulfill(json={"title": "Layouts", "blocks": blocks})
+        elif path == "notes":
+            return route.fulfill(json={"1": "Draft"})
+        elif path.endswith(".svg"):
+            svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="390" height="{path[:-4]}"/>'
+            return route.fulfill(body=svg, content_type="image/svg+xml")
+        elif path.endswith(".html"):
+            return route.fulfill(body="<p>Mock body</p><input>", content_type="text/html")
+        return route.fulfill(json={})
+
+    page.route("**/*", respond)
+    page.goto("https://viewer.invalid/r/test/layouts/")
+    page.wait_for_selector("article")
+    return writes
+
+
+@pytest.mark.parametrize("touch", [False, True], ids=["desktop", "phone"])
+def test_viewing_variants_keeps_the_frame_and_answer_separate(browser, touch):
+    viewport = {"width": 390, "height": 844} if touch else {"width": 1280, "height": 900}
+    page = browser.new_page(viewport=viewport, is_mobile=touch, has_touch=touch)
+    options = [
+        {"name": "Short", "img": "500.svg", "marks": [{"x": 10, "y": 10, "text": "Title"}]},
+        {"name": "Input", "src": "input.html"},
+        {"name": "Medium", "img": "700.svg"},
+        {"name": "List", "src": "list.html"},
+        {"name": "Tall", "img": "980.svg", "desc": "Extra rows", "marks": [{"x": 20, "y": 40, "text": "Total"}]},
+    ]
+    writes = load(page, [{"kind": "pick", "title": "List", "options": options}])
+    viewer = page.locator("#viewer")
+
+    def activate(button):
+        button.tap() if touch else button.click()
+
+    def frame(root):
+        box = root.locator(".vis:visible").bounding_box()
+        return box["x"], box["y"], box["width"], root.locator(".tabs").bounding_box()["y"]
+
+    feed = page.locator("article")
+    initial = frame(feed)
+    activate(feed.get_by_role("button", name="View B"))
+    assert frame(feed) == pytest.approx(initial, abs=1)
+    if touch:
+        activate(feed.locator(".shot:visible"))
+    else:
+        page.keyboard.press("f")
+    assert viewer.locator(".tabs [aria-pressed=true]").inner_text() == "B"
+    mock = viewer.frame_locator("iframe").first
+    enlarged = frame(viewer)
+    field = mock.locator("input")
+    field.fill("proo")
+    field.press("f")
+    assert field.input_value() == "proof"
+    activate(viewer.get_by_role("button", name="View E"))
+    assert frame(viewer) == pytest.approx(enlarged, abs=1)
+    assert viewer.get_by_text("Extra rows").is_visible()
+    assert viewer.locator(".mark:visible").get_attribute("data-n") == "2"
+    page.keyboard.press("ArrowDown")
+    assert viewer.locator(".mark.on:visible").get_attribute("data-n") == "2"
+    page.keyboard.press("f")
+    assert viewer.locator(".tabs [aria-pressed=true]").inner_text() == "A"
+    assert not viewer.locator(".vis.dim:visible").count()
+    page.keyboard.press("f")
+    assert field.input_value() == "proof"
+    mock.get_by_text("Mock body").click()
+    page.keyboard.press("f")
+    assert viewer.locator(".tabs [aria-pressed=true]").inner_text() == "C"
+    assert not writes
+    page.keyboard.press("b")
+    assert viewer.locator(".choice").nth(1).get_attribute("aria-pressed") == "true"
+    page.keyboard.press("Escape")
+    viewer.wait_for(state="hidden")
+    assert feed.locator("textarea").input_value() == "Draft"
+    assert feed.locator(".tabs [aria-pressed=true]").inner_text() == "C"
+    page.evaluate("saving")
+    assert writes == [("picks", {"1": "B"})]
+    feed.locator("textarea").fill("")
+    page.keyboard.type("feedback")
+    activate(feed.locator(".shot:visible"))
+    page.keyboard.press("f")
+    page.keyboard.press("r")
+    assert page.locator("#review .rnote").inner_text() == "feedback"
+    page.evaluate("saving")
+    assert writes[1:] == [("notes", {"1": "feedback"})]
+    page.close()
+
+
+def test_flip_keeps_before_after_and_skips_mixed_picks(browser):
+    page = browser.new_page()
+    image = {"name": "Shot", "img": "500.svg"}
+    blocks = [
+        {"kind": "compare", "title": "Pair", "before": image, "after": {"img": "900.svg"}},
+        {"kind": "pick", "title": "Mixed", "options": [image, {"name": "Text", "file": "example.txt"}]},
+    ]
+    writes = load(page, blocks)
+    for side in ("After", "Before"):
+        page.keyboard.press("f")
+        assert page.locator("#viewer .tabs [aria-pressed=true]").inner_text() == side
+    page.keyboard.press("ArrowRight")
+    page.wait_for_selector(".cards .txt")
+    page.keyboard.press("f")
+    assert not page.locator("#viewer").is_visible()
+    assert not writes
+    page.close()
