@@ -27,7 +27,7 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); background: var(--hl);
 .star { color: var(--star); }
 
 /* The header and choices keep their size while picks and save status change. */
-:root { --frame: 16px; --gut: 34px; --header: calc(64px + env(safe-area-inset-top)); }
+:root { --frame: 16px; --header: calc(64px + env(safe-area-inset-top)); }
 body { -webkit-text-size-adjust: 100%; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 button, summary { touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer; }
 button { background: none; border: none; padding: 0; }
@@ -113,14 +113,12 @@ footer { padding: 22px var(--frame) calc(40px + env(safe-area-inset-bottom)); }
   .cmp .tabs [aria-pressed=true] { background: var(--card); box-shadow: none; }
 }
 .vis { position: relative; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
-.gut .vis { margin-inline: var(--gut); }
 .vis img { display: block; width: 100%; height: auto; }
 /* The overlay and the image share one box, including when height limits the width. */
 .vis:has(img) { max-width: calc(max(120px, 100dvh - var(--header) - 144px) * var(--ratio)); margin-inline: auto; }
 @media (max-width: 799px) {
   .cmp .vis:has(img) { max-width: calc(max(120px, 100dvh - var(--header) - 244px) * var(--ratio)); }
 }
-.gut .vis:has(img) { width: calc(100% - 2 * var(--gut)); }
 @media (hover: hover) and (pointer: fine) { .vis:has(img):hover svg.marks { opacity: 0; } }
 .vis .frame { position: relative; overflow: hidden; }
 .vis iframe { border: 0; transform-origin: 0 0; position: absolute; left: 0; top: 0; background: white; }
@@ -184,7 +182,6 @@ dialog[open] { display: flex; flex-direction: column; }
 .cmp.variants .fig { grid-area: 1 / 1 / 3; display: grid; grid-template-rows: subgrid; align-items: start; }
 .variants .fig.inactive, .descriptions .inactive { visibility: hidden; }
 .variants .vis { width: 100%; margin-inline: auto; }
-.variants.gut .vis { width: calc(100% - 2 * var(--gut)); margin-inline: auto; }
 .cmp.variants .vis { max-width: calc(max(120px, 100dvh - var(--header) - 244px) * var(--fit)); }
 #viewer .pane.variants { grid-template-rows: auto; align-content: center; align-items: start; }
 #viewer .variants .vis { max-width: calc(100cqh * var(--fit)); }
@@ -505,7 +502,7 @@ function sizeFrames(root) {
     const pane = f.closest('#viewer .pane');
     const vis = f.closest('.vis');
     if (pane && !pane.classList.contains('variants')) {
-      vis.style.width = pane.classList.contains('gut') ? 'calc(100% - 2 * var(--gut))' : '100%';
+      vis.style.width = '100%';
       vis.style.maxWidth = pane.clientHeight * w / h + 'px';
       vis.style.marginInline = 'auto';
     }
@@ -545,41 +542,27 @@ function layout(root = document) {
   root.querySelectorAll('.vis img').forEach(img => { if (img.complete && img.naturalWidth) sizeImage(img); });
 }
 
-// A before/after picture, and any single picture in the viewer, carries numbered pins. The tip ends 4 px before
-// the spot, so it does not cover a small target such as a badge.
-// Variants and a single picture in the feed keep ring, line and number, with the number in the outer gutter.
-const markSide = m => /e/.test(m.tail || '') ? 'r' : /w/.test(m.tail || '') ? 'l' : m.x < 50 ? 'l' : 'r';
+// Each mark is a numbered pin on the picture. The tip ends 4 px before the spot, so it does not cover a small
+// target such as a badge.
 function sizeMarks(id, ratio) {
   const el = document.getElementById(id); if (!el || !VIS[id]) return;
   const { v, first } = VIS[id]; if (!(v.marks || []).length) return;
   const focus = Number(el.closest('article, dialog').dataset.focus);
   el.classList.toggle('dim', !!focus);
-  const pins = !el.closest('.variants') && el.closest('.cmp, #viewer');
   const W = 1000, H = W * ratio, px = W / (el.clientWidth || 300); // viewBox units per CSS pixel
-  const r = 11 * px, ring = 13 * px, sw = 1.5 * px;
-  const ms = v.marks.map((m, i) => ({ m, n: first + i, side: markSide(m), tx: m.x / 100 * W, ty: m.y / 100 * H }));
-  if (pins) placePins(ms, W, H, r);
-  else for (const side of ['l', 'r']) {
-    const stack = ms.filter(p => p.side === side).sort((a, b) => a.ty - b.ty);
-    const step = stack.length > 1 ? Math.min(2 * r + 4 * px, (H - 2 * r) / (stack.length - 1)) : 0;
-    let last = r - step;
-    stack.forEach(p => { p.cx = side === 'l' ? -(r + 8 * px) : W + r + 8 * px; p.cy = Math.max(p.ty, last + step); last = p.cy; });
-    let limit = H - r;
-    stack.reverse().forEach(p => { p.cy = Math.max(r, Math.min(p.cy, limit)); limit = p.cy - step; });
-  }
+  const r = 11 * px, edge = '" stroke="#fff" stroke-width="' + 1.5 * px + '"/>';
+  const ms = v.marks.map((m, i) => ({ m, n: first + i, tx: m.x / 100 * W, ty: m.y / 100 * H }));
+  placePins(ms, W, H, r);
   let tails = '', heads = '';
   ms.forEach(({ m, n, tx, ty, cx, cy }) => {
     const color = 'var(--' + tagOf(m) + ')', a = Math.atan2(ty - cy, tx - cx), far = Math.hypot(tx - cx, ty - cy);
     const at = (d, turn = 0) => (cx + Math.cos(a + turn) * d) + ' ' + (cy + Math.sin(a + turn) * d);
     const group = '<g class="mark' + (focus === n ? ' on' : '') + '" data-n="' + n + '">';
-    tails += group + (pins
-      ? '<path d="M' + at(r, -.6) + ' L' + at(far - 4 * px) + ' L' + at(r, .6) + 'z" fill="' + color + '" stroke="#fff" stroke-width="' + sw + '"/>'
-      : '<path d="M' + at(r) + ' L' + at(far - ring) + '" stroke="' + color + '" stroke-width="' + sw + '" stroke-linecap="round"/>' +
-        '<circle cx="' + tx + '" cy="' + ty + '" r="' + ring + '" fill="none" stroke="' + color + '" stroke-width="' + sw * 1.2 + '"/>') + '</g>';
-    heads += group + '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + color + '"' + (pins ? ' stroke="#fff" stroke-width="' + sw + '"' : '') + '/>' +
+    tails += group + '<path d="M' + at(r, -.6) + ' L' + at(far - 4 * px) + ' L' + at(r, .6) + 'z" fill="' + color + edge + '</g>';
+    heads += group + '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + color + edge +
       '<text x="' + cx + '" y="' + cy + '" fill="#fff" font-family="ui-monospace,monospace" font-weight="800" font-size="' + r * 1.1 + '" text-anchor="middle" dominant-baseline="central">' + n + '</text></g>';
   });
-  // Every number lies above every line and pin tip.
+  // Every number lies above every pin tip.
   el.querySelector('svg.marks').outerHTML = '<svg class="marks" viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">' + tails + heads + '</svg>';
 }
 
@@ -870,17 +853,16 @@ function choices(b, i) {
 
 function block(b, i) {
   const k = i + 1, dev = DEVICE[b.device] ? b.device : 'phone', fit = dev === 'phone' ? ' phone' : ' wide';
-  const gut = blockMarks(b).length ? ' gut' : '';
   const open = j => 'openImage(' + i + ',' + j + ')';
   const rec = b.recommend && b.options?.[b.recommend.charCodeAt(0) - 65];
   let body = '', n = 1;
   if (hasVariants(b)) {
     if (b.body) body = '<div class="detail">' + b.body + '</div>';
-    body += '<div class="cmp variants' + (b.kind === 'pick' ? '' : ' pictures') + fit + gut + '">' + visuals(b).map((v, j) =>
+    body += '<div class="cmp variants' + (b.kind === 'pick' ? '' : ' pictures') + fit + '">' + visuals(b).map((v, j) =>
       visual(v, dev, firstMark(b, j), viewName(b, j), open(j))
     ).join('') + switches(b) + descriptions(b) + '</div>';
   } else if (b.kind === 'pick') {
-    body = '<div class="cards' + fit + gut + '">' + b.options.map((o, j) => {
+    body = '<div class="cards' + fit + '">' + b.options.map((o, j) => {
       const cap = L(j) + ' · ' + o.name;
       const html = '<div>' + visual(o, dev, n, cap, o.file ? '' : open(j)) +
         (o.desc ? '<small class="muted">' + rich(o.desc) + '</small>' : '') + notes(o, n) + '</div>';
@@ -901,7 +883,7 @@ function block(b, i) {
     body += notes(b.before, 1) + notes(b.after, afterFirst);
   } else {
     if (b.body) body = '<div class="detail">' + b.body + '</div>';
-    if (b.visual) body += '<div class="solo' + (b.visual.file ? '' : fit) + gut + '">' +
+    if (b.visual) body += '<div class="solo' + (b.visual.file ? '' : fit) + '">' +
       visual(b.visual, dev, 1, b.visual.label, b.visual.file ? '' : open(0)) + notes(b.visual, 1) + '</div>';
   }
   const head = b.commit || b.after?.commit || b.visual?.commit || R.commit;
@@ -987,7 +969,7 @@ function openImage(i, j) {
   viewer.innerHTML = '<div class="panel-head"><strong>' + (i + 1) + ' / ' + articles.length + ' · ' + esc(b.title) +
     '</strong><span class="stamp"></span><button class="rounds" onclick="showRounds()">Rounds</button>' +
     '<button aria-label="Close image" onclick="viewer.close()">×</button></div>' +
-    '<div class="pane ' + esc(device) + (variants ? ' variants' : '') + (variants && b.kind !== 'pick' ? ' pictures' : '') + (variants && media.some(v => v.marks?.length) ? ' gut' : '') + '">' +
+    '<div class="pane ' + esc(device) + (variants ? ' variants' : '') + (variants && b.kind !== 'pick' ? ' pictures' : '') + '">' +
     media.map((v, side) => visual(v, device, firstMark(b, media.length > 1 ? side : j))).join('') +
     '</div>' + (media.length > 1 ? switches(b) : '') +
     '<div class="controls">' + (b.question ? '<div class="q">' + rich(b.question) + '</div>' : '') +

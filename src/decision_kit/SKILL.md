@@ -78,7 +78,7 @@ Use a round when the human must see something to decide: a UI change, a refactor
   - `compare`: `before` and `after` visuals (both text files, or both images/mocks), optional `options`.
   - `info`: `body` (HTML), optional `visual` or `visuals`, and `options`.
 - Visual: one of `img`/`src`/`file`, optional `label` (caption), `commit`, `marks`.
-- Mark: `text`, `x`+`y` (images, mocks) or `line` (text files), optional `tag` (`changed` | `look` | `critique`), `tail` (`e`/`w`: force the badge to the right/left gutter; pins in a `compare` ignore it).
+- Mark: `text`, `x`+`y` (images, mocks) or `line` (text files), optional `tag` (`changed` | `look` | `critique`).
 
 ## Commands
 

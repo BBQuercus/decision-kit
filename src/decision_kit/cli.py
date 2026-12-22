@@ -61,7 +61,6 @@ class Mark(TypedDict):
     y: NotRequired[float]  # … and % of height
     line: NotRequired[int]  # on a text file: 1-based line (code, Markdown) or data row (CSV/JSON table)
     tag: NotRequired[Literal["changed", "look", "critique"]]  # default "changed"
-    tail: NotRequired[Literal["n", "ne", "e", "se", "s", "sw", "w", "nw"]]  # badge gutter: e/ne/se right, w/nw/sw left
     auto: NotRequired[bool]  # placed by `decide shoot` from the pixel diff; the agent writes `text`
 
 
