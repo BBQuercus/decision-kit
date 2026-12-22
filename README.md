@@ -16,7 +16,7 @@ Works with any agent that can run a shell: Claude Code, Codex, Cursor, Aider, yo
 
 | You want to decide on | The agent puts in the round | You see |
 | --- | --- | --- |
-| UI variants | HTML mocks (`src`) | each mock at true phone/tablet/desktop size, side by side |
+| UI variants | HTML mocks (`src`) or screenshots (`img`) | one frame with A–E buttons to switch variants |
 | A UI change | before/after screenshots (`img`) | both shots with numbered arrows on every change |
 | Backend code | two versions of a file (`file`) | a unified diff, arrows on lines, unchanged runs folded |
 | Eval results, data | two CSV/TSV/JSON tables (`file`) | one table: changed cells struck through, new rows green, removed rows red |
@@ -67,13 +67,15 @@ decide wait ~/.decision-kit/rounds/shop/2026-12-04-retry-logic
 #     note: Cap the back-off at 4 s.
 ```
 
-On a phone, switch between Before and After below the image. Swipe between blocks. On desktop, both images appear side by side. Open either picture to fit the whole image above the controls. Hover over it or hold a finger on it to hide its marks.
+For a set of visual options, use **View** to switch variants in place. Tap a mock to enlarge it. Its description and numbered marks follow the visible variant. Use **Pick an answer** to record your choice.
+
+For a before/after comparison, switch below the image on a phone. Swipe between blocks. On desktop, both images appear side by side. Open either picture to fit the whole image above the controls. Hover over it or hold a finger on it to hide its marks.
 
 The desktop shortcut bar shows the active block. Press `?` for the available keys.
 
 | Key | Action |
 | --- | --- |
-| `F` | Open After, then flip between Before and After. |
+| `F` | Open the visible variant, then cycle through the variants. For a before/after pair, open After and flip between the two. |
 | `←` / `→` | Move between blocks. The viewer stays open between image comparisons. |
 | `N` | Jump to the next open decision. |
 | `A`–`E` | Pick an answer without moving. |
@@ -120,6 +122,13 @@ It expects a GitHub Actions artifact with `<anything>/actual/<state>.png` for ev
 ```sh
 uv run pytest
 uv run ruff check && uv run ruff format --check && uv run vulture
+```
+
+The optional viewer tests use Playwright with an in-memory round.
+
+```sh
+uv run --with playwright playwright install chromium
+uv run --with playwright pytest tests/test_viewer.py
 ```
 
 The page is one file, [`web/app.html`](src/decision_kit/web/app.html): no framework, no build.
