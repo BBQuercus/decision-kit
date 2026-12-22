@@ -304,10 +304,11 @@ def test_pictures_keep_their_place_and_load_when_they_come_near(browser):
     assert not {"701.svg", "801.svg"} & set(asked)
 
     # The hidden Before loads although After is still on its way.
-    page.route("**/801.svg", waiting.append)
+    page.route("**/801.svg", lambda route: waiting.append(route))
     page.evaluate("document.querySelectorAll('article')[8].scrollIntoView()")
     page.wait_for_function("document.querySelectorAll('article')[8].querySelector('img').naturalWidth")
     assert waiting and page.evaluate("document.documentElement.scrollHeight") == height
+    waiting[0].abort()
 
     # The keys act on the block that fills the screen, also while the end of the one above is still visible.
     page.evaluate("scrollTo(0, document.querySelectorAll('article')[3].getBoundingClientRect().top + scrollY - 200)")

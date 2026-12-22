@@ -1415,7 +1415,7 @@ addEventListener('touchend', e => {
   if (!tx0 || viewer.open || review.open || help.open || rounds.open) return; const dx = e.changedTouches[0].clientX - tx0[0], dy = e.changedTouches[0].clientY - tx0[1];
   if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) go(cur + (dx < 0 ? 1 : -1));
 }, { passive: true });
-addEventListener('resize', () => { if (R) layout(); });
+addEventListener('resize', () => { if (R) { layout(); track(); } });
 addEventListener('hashchange', () => { if (R) go(+location.hash.slice(1) - 1, false); });
 // Touch has no hover: holding a finger on an image hides its arrows until release (the CSS turns off the iOS image preview).
 addEventListener('pointerdown', e => { const v = e.pointerType === 'touch' && e.target.closest('.vis'); if (v) v.classList.add('peek'); });
