@@ -224,6 +224,14 @@ def test_wide_pairs_use_the_window_and_pins_stay_on_their_picture(browser):
     page.close()
 
 
+def test_a_text_question_uses_the_width_and_keeps_its_choices_beside_it(browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    load(page, [{"kind": "question", "title": "Ship", "question": "Why? " * 60, "options": [{"name": "Yes"}]}])
+    text, choice = page.locator(".q").bounding_box(), page.locator(".choice").bounding_box()
+    assert text["width"] > 550 and choice["x"] > text["x"] + text["width"] and choice["y"] < text["y"] + text["height"]
+    page.close()
+
+
 def test_a_wide_picture_grows_beside_its_text_and_thin_strips_stack(browser):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     single = {"kind": "question", "title": "Desk", "device": "desktop", "visual": {"img": "250.svg"}}
@@ -326,4 +334,16 @@ def test_keys_act_on_a_short_block_at_the_top_and_not_on_the_next_one(browser):
             "y => scrollTo(0, document.querySelectorAll('article')[4].offsetTop - nav.offsetHeight - 7 + y)", y
         )
         page.wait_for_function("document.querySelector('#keys b').textContent === 'Block 5'")
+    page.close()
+
+
+def test_a_resize_keeps_the_target_of_a_jump_active(browser):
+    page = browser.new_page(viewport={"width": 800, "height": 900})
+    load(page, [{"kind": "question", "title": "Ship", "question": "Why? " * 150, "options": [{"name": "Yes"}]}] * 4)
+    for n in (2, 3):
+        page.keyboard.press("ArrowDown")
+        page.wait_for_function(f"document.querySelector('#keys b').textContent === 'Block {n}'")
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.evaluate("new Promise(done => setTimeout(done, 200))")  # a late scroll event must not change it either
+    assert page.locator("#keys b").inner_text() == "Block 3"
     page.close()
