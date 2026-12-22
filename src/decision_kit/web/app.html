@@ -545,7 +545,8 @@ function layout(root = document) {
   root.querySelectorAll('.vis img').forEach(img => { if (img.complete && img.naturalWidth) sizeImage(img); });
 }
 
-// A before/after picture, and any single picture in the viewer, carries numbered pins: the tip points at the spot.
+// A before/after picture, and any single picture in the viewer, carries numbered pins. The tip ends 4 px before
+// the spot, so it does not cover a small target such as a badge.
 // Variants and a single picture in the feed keep ring, line and number, with the number in the outer gutter.
 const markSide = m => /e/.test(m.tail || '') ? 'r' : /w/.test(m.tail || '') ? 'l' : m.x < 50 ? 'l' : 'r';
 function sizeMarks(id, ratio) {
@@ -572,7 +573,7 @@ function sizeMarks(id, ratio) {
     const at = (d, turn = 0) => (cx + Math.cos(a + turn) * d) + ' ' + (cy + Math.sin(a + turn) * d);
     const group = '<g class="mark' + (focus === n ? ' on' : '') + '" data-n="' + n + '">';
     tails += group + (pins
-      ? '<path d="M' + at(r, -.6) + ' L' + at(far) + ' L' + at(r, .6) + 'z" fill="' + color + '" stroke="#fff" stroke-width="' + sw + '"/>'
+      ? '<path d="M' + at(r, -.6) + ' L' + at(far - 4 * px) + ' L' + at(r, .6) + 'z" fill="' + color + '" stroke="#fff" stroke-width="' + sw + '"/>'
       : '<path d="M' + at(r) + ' L' + at(far - ring) + '" stroke="' + color + '" stroke-width="' + sw + '" stroke-linecap="round"/>' +
         '<circle cx="' + tx + '" cy="' + ty + '" r="' + ring + '" fill="none" stroke="' + color + '" stroke-width="' + sw * 1.2 + '"/>') + '</g>';
     heads += group + '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + color + '"' + (pins ? ' stroke="#fff" stroke-width="' + sw + '"' : '') + '/>' +
