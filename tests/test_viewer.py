@@ -314,3 +314,16 @@ def test_pictures_keep_their_place_and_load_when_they_come_near(browser):
     page.evaluate("scrollTo(0, document.querySelectorAll('article')[3].getBoundingClientRect().top + scrollY - 200)")
     page.wait_for_function("document.querySelector('#keys b').textContent === 'Block 4'")
     page.close()
+
+
+def test_keys_act_on_a_short_block_at_the_top_and_not_on_the_next_one(browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 1200})
+    short = {"kind": "question", "title": "Ship", "options": [{"name": "Yes"}]}
+    load(page, [short] * 12)
+    assert page.locator("article").nth(4).bounding_box()["height"] < 300
+    for y in (4, 10):  # a few pixels before and after the exact place
+        page.evaluate(
+            "y => scrollTo(0, document.querySelectorAll('article')[4].offsetTop - nav.offsetHeight - 7 + y)", y
+        )
+        page.wait_for_function("document.querySelector('#keys b').textContent === 'Block 5'")
+    page.close()
