@@ -293,20 +293,21 @@ def test_a_question_with_pictures_names_its_answers_on_a_phone(browser):
 
 
 def test_pictures_keep_their_place_and_load_when_they_come_near(browser):
-    page = browser.new_page(viewport={"width": 1280, "height": 900})
-    pair = {"kind": "compare", "title": "Pair", "before": {"img": "800.svg"}, "after": {"img": "800.svg"}}
-    far = pair | {"before": {"img": "801.svg"}, "after": {"img": "801.svg"}}
-    asked = []
+    page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    pair = {"kind": "compare", "title": "Pair", "before": {"img": "700.svg"}, "after": {"img": "800.svg"}}
+    far = pair | {"before": {"img": "701.svg"}, "after": {"img": "801.svg"}}
+    asked, waiting = [], []
     page.on("request", lambda r: asked.append(r.url.split("/")[-1]))
-    sizes = {"800.svg": [390, 800], "801.svg": [390, 801]}
-    load(page, [pair] * 8 + [far], sizes)
+    load(page, [pair] * 8 + [far], {f"{h}.svg": [390, h] for h in (700, 701, 800, 801)})
     height = page.evaluate("document.documentElement.scrollHeight")
-    page.wait_for_function("document.querySelector('main img').complete")
-    assert "801.svg" not in asked
-    last = page.locator("article").last
-    last.scroll_into_view_if_needed()
-    page.wait_for_function("[...document.querySelectorAll('article:last-of-type img')].at(-1).naturalWidth")
-    assert page.evaluate("document.documentElement.scrollHeight") == height
+    page.wait_for_function("document.querySelector('main img').naturalWidth")
+    assert not {"701.svg", "801.svg"} & set(asked)
+
+    # The hidden Before loads although After is still on its way.
+    page.route("**/801.svg", waiting.append)
+    page.evaluate("document.querySelectorAll('article')[8].scrollIntoView()")
+    page.wait_for_function("document.querySelectorAll('article')[8].querySelector('img').naturalWidth")
+    assert waiting and page.evaluate("document.documentElement.scrollHeight") == height
 
     # The keys act on the block that fills the screen, also while the end of the one above is still visible.
     page.evaluate("scrollTo(0, document.querySelectorAll('article')[3].getBoundingClientRect().top + scrollY - 200)")

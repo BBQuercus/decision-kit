@@ -433,6 +433,7 @@ Promise.all(['round.json', 'picks', 'notes', 'done', 'sizes'].map(async url => {
     const images = [...a.querySelectorAll('img')].filter(img => img.loading !== 'lazy');
     return Promise.all([fillTexts(a), ...images.map(img => img.decode().catch(() => {}))]);
   });
+  articles.forEach(a => nearby.observe(a));
   addEventListener('scroll', track, { passive: true });
   addEventListener('pagehide', remember);
   if (linked) go(link, false);
@@ -476,7 +477,7 @@ function visual(v, device, firstMark, caption, open = '') {
   const id = 'v' + Math.random().toString(36).slice(2);
   VIS[id] = { v, first: firstMark };
   if (v.file) return start + '<div class="txt" id="' + id + '"><div class="meta">Loading ' + esc(v.file) + '…</div></div></figure>';
-  // In the feed, a picture with a known size keeps its space and loads when the reviewer comes near.
+  // In the feed, a picture with a known size keeps its space and waits for `nearby`.
   const size = SIZES[v.img];
   const media = v.img ? '<img src="' + src + '" alt="' + label + '" onload="imageLoaded(this)"' +
       (size ? ' width="' + size[0] + '" height="' + size[1] + '"' + (open ? ' loading="lazy"' : '') : '') + '>'
@@ -487,11 +488,15 @@ function visual(v, device, firstMark, caption, open = '') {
     '<svg class="marks"></svg></div></figure>';
 }
 
+// All pictures of a block load when it comes near, also the hidden sides that lazy loading alone would skip.
+const nearby = new IntersectionObserver(entries => entries.filter(e => e.isIntersecting).forEach(e => {
+  nearby.unobserve(e.target);
+  e.target.querySelectorAll('img[loading=lazy]').forEach(img => { img.loading = 'eager'; });
+}), { rootMargin: '1500px 0px' });
+
 // Only variants need to refit their neighbours when an image arrives.
 function imageLoaded(img) {
   if (!img.isConnected) return;
-  // The hidden sides of a block load with the visible one, so a switch never shows an empty picture.
-  img.closest('article')?.querySelectorAll('img[loading=lazy]').forEach(other => { other.loading = 'eager'; });
   if (img.closest('.variants')) layout(img.closest('article, dialog'));
   else sizeImage(img);
 }

@@ -151,13 +151,16 @@ def url_for(rdir: Path) -> str:
 
 
 def image_size(path: Path) -> tuple[int, int] | None:
-    """Width/height from a PNG or JPEG header, (1, 1) for WebP/SVG, None if the file is not a readable image."""
+    """Width/height from a PNG or JPEG header, (1, 1) if not parsed (WebP, SVG, a photo that EXIF may rotate),
+    None if the file is not a readable image."""
     with path.open("rb") as f:
         data = f.read(64 * 1024)
-    if data[:8] == b"\x89PNG\r\n\x1a\n":
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
         w, h = struct.unpack(">II", data[16:24])
         return w, h
     if data[:2] == b"\xff\xd8":
+        if b"Exif\0" in data:
+            return 1, 1
         i = 2
         while i + 9 < len(data):
             if data[i] != 0xFF:
@@ -298,7 +301,7 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
                 f"{where}: the question has {length} characters – cut it to 400, or move details to an info block"
             )
         texts = [b.get(k) for k in ("question", "why", "body")] + [o.get("desc") for o in opts]
-        if any(re.search(r"\b[0-9a-f]{40}\b", plain(t)) for t in texts):
+        if any(re.search(r"(?i)\b[0-9a-f]{40}\b", plain(t)) for t in texts):
             warns.append(
                 f"{where}: a full commit ID in the text – write 7 characters, the full one belongs in 'commit'"
             )

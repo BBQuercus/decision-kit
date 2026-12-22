@@ -203,10 +203,14 @@ def test_diff_endpoint_serves_only_files_in_the_round(server: str) -> None:
 def test_sizes_lists_the_pictures_of_a_round(rounds: Path, server: str) -> None:
     rdir = rounds / "demo" / "tour"
     (rdir / "a.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 8 + (640).to_bytes(4) + (480).to_bytes(4))
+    (rdir / "cut.png").write_bytes((rdir / "a.png").read_bytes()[:12])
+    jpeg = b"\xff\xc0\0\x11\x08" + (300).to_bytes(2) + (400).to_bytes(2) + b"\0" * 9
+    (rdir / "b.jpg").write_bytes(b"\xff\xd8" + jpeg)
+    (rdir / "phone.jpg").write_bytes(b"\xff\xd8\xff\xe1\0\x08Exif\0\0" + jpeg)
     (rounds / "secret.png").write_bytes((rdir / "a.png").read_bytes())
-    visuals = [{"img": "a.png"}, {"img": "../../secret.png"}, {"img": "gone.png"}]
+    visuals = [{"img": n} for n in ("a.png", "cut.png", "b.jpg", "phone.jpg", "../../secret.png", "gone.png")]
     edit_spec(rdir, lambda s: s["blocks"].append({"kind": "info", "title": "Shots", "visuals": visuals}))
-    assert json.load(urllib.request.urlopen(server + "sizes")) == {"a.png": [640, 480]}
+    assert json.load(urllib.request.urlopen(server + "sizes")) == {"a.png": [640, 480], "b.jpg": [400, 300]}
 
 
 def test_saves_are_per_block_patches_and_only_same_origin(rounds: Path, server: str) -> None:
