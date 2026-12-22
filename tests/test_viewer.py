@@ -84,7 +84,7 @@ def test_viewing_variants_keeps_the_frame_and_answer_separate(browser, touch):
     assert frame(viewer) == pytest.approx(enlarged, abs=1)
     assert viewer.get_by_text("Extra rows").is_visible()
     assert viewer.locator(".mark:visible").get_attribute("data-n") == "2"
-    page.keyboard.press("ArrowDown")
+    page.keyboard.press("m")
     assert viewer.locator(".mark.on:visible").get_attribute("data-n") == "2"
     page.keyboard.press("f")
     assert viewer.locator(".tabs [aria-pressed=true]").inner_text() == "A"
@@ -125,9 +125,64 @@ def test_flip_keeps_before_after_and_skips_mixed_picks(browser):
     for side in ("After", "Before"):
         page.keyboard.press("f")
         assert page.locator("#viewer .tabs [aria-pressed=true]").inner_text() == side
-    page.keyboard.press("ArrowRight")
+    page.keyboard.press("ArrowDown")
     page.wait_for_selector(".cards .txt")
     page.keyboard.press("f")
     assert not page.locator("#viewer").is_visible()
+    assert not writes
+    page.close()
+
+
+def test_arrows_move_between_blocks_and_between_sides(browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    marks = [{"x": 10, "y": 10, "text": "Title"}, {"x": 20, "y": 40, "text": "Total"}]
+    options = [
+        {"name": name, "img": "1800.svg", "marks": marks if name == "One" else []} for name in ("One", "Two", "Three")
+    ]
+    image = {"img": "1800.svg"}
+    blocks = [
+        {"kind": "pick", "title": "List", "options": options},
+        {"kind": "compare", "title": "Pair", "before": image, "after": image},
+        {"kind": "question", "title": "Ship", "question": "Ok?", "options": [{"name": "Yes"}, {"name": "No"}]},
+    ]
+    writes = load(page, blocks)
+    block = page.locator("#keys b")
+    shown = page.locator("article").first.locator(".tabs [aria-pressed=true]")
+    opened = page.locator("#viewer .tabs [aria-pressed=true]")
+
+    def press(key, times=1):
+        for _ in range(times):
+            page.keyboard.press(key)
+
+    # Left and right switch the variant in the feed and stop at both ends. Marks step with M.
+    press("ArrowRight")
+    assert (shown.inner_text(), block.inner_text()) == ("B", "Block 1")
+    press("ArrowRight", 5)
+    assert shown.inner_text() == "C"
+    press("ArrowLeft", 5)
+    assert shown.inner_text() == "A"
+    for key, mark in (("m", "1"), ("m", "2"), ("Shift+M", "1")):
+        press(key)
+        assert page.locator("article .mark.on").first.get_attribute("data-n") == mark
+
+    # Up and down move one block and put its top on the screen, however tall the block is.
+    press("ArrowDown")
+    page.wait_for_function("document.querySelector('#keys b').textContent === 'Block 2'")
+    assert 0 <= page.locator("article").nth(1).bounding_box()["y"] < 200
+
+    # Side by side needs no switch, so the arrow opens the image. Then it moves between the two.
+    press("ArrowLeft")
+    assert opened.inner_text() == "Before"
+    press("ArrowRight", 2)
+    assert opened.inner_text() == "After"
+    press("ArrowUp")
+    assert opened.inner_text() == "A"
+    press("ArrowDown", 2)
+    page.locator("#viewer").wait_for(state="hidden")
+    page.wait_for_function("document.querySelector('#keys b').textContent === 'Block 3'")
+
+    # A block without images has no sides. No arrow ever records an answer.
+    press("ArrowRight")
+    assert block.inner_text() == "Block 3"
     assert not writes
     page.close()
