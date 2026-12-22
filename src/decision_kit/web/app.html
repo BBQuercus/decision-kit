@@ -34,6 +34,8 @@ button { background: none; border: none; padding: 0; }
 nav { position: sticky; top: 0; z-index: 5; background: var(--card); }
 main, .bar { max-width: 1050px; margin: auto; }
 .bar, .by, .end, .side, .tabs, .bar button, .panel-head { display: flex; align-items: center; gap: 8px; }
+.by, .side { overflow-wrap: break-word; }
+.by b, .side button, .stamp { flex: none; white-space: nowrap; }
 .bar { height: var(--header); justify-content: space-between; padding: env(safe-area-inset-top) 12px 0; }
 .bar strong { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar button, .end, .by, .side { font-weight: 600; }
@@ -141,6 +143,13 @@ body.nomarks svg.marks, .vis.peek svg.marks { opacity: 0; }
   .side, .cards small { padding-inline: 0; }
   .cards .txt, .cards .notes { margin-inline: 0; }
   .shot { border-radius: 12px; }
+  /* A tablet or desktop pair takes the window width, with the text and the choices above it. Other blocks keep their width. */
+  body:has(.cmp.wide:not(.variants)) :is(main, .bar) { max-width: 1400px; }
+  article { max-width: 1050px; }
+  article:has(.cmp.wide:not(.variants)) { max-width: none; grid-template: auto auto / repeat(2, minmax(0, 1fr)); gap: 8px 24px; }
+  article:has(.cmp.wide:not(.variants)) .view { grid-area: 2 / 1 / 3 / 3; }
+  article:has(.cmp.wide:not(.variants)) .actions { grid-area: 1 / 2; padding-top: 20px; }
+  article:has(.cmp.wide:not(.variants)) .choices { flex-direction: row; }
 }
 body:has(dialog[open]) { overflow: hidden; }
 dialog { color: var(--ink); background: var(--card); border: 0; padding: 0; border-radius: 20px;
@@ -169,8 +178,6 @@ dialog[open] { display: flex; flex-direction: column; }
 #viewer .controls { grid-area: 2 / 1 / 4; align-self: center; max-height: 100%; overflow: auto; }
 #viewer .choices { flex-direction: column; }
 #viewer .keys { grid-column: 1 / -1; margin-inline: -20px; }
-#viewer .stamp { position: absolute; top: 4px; right: 6px; max-width: 60%; overflow: hidden;
-  white-space: nowrap; text-overflow: ellipsis; background: var(--bg); }
 /* Stack the variants, captions and explanations. The tallest of each sets the space for all of them. */
 .cmp.variants, .descriptions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
 .cmp.variants .fig { grid-area: 1 / 1 / 3; display: grid; grid-template-rows: subgrid; align-items: start; }
@@ -180,6 +187,8 @@ dialog[open] { display: flex; flex-direction: column; }
 .cmp.variants .vis { max-width: calc(max(120px, 100dvh - var(--header) - 244px) * var(--fit)); }
 #viewer .pane.variants { grid-template-rows: auto; align-content: center; align-items: start; }
 #viewer .variants .vis { max-width: calc(100cqh * var(--fit)); }
+/* Pictures of a question show different screens, so each one gets its own full size. */
+.pictures .vis:has(img) { --fit: var(--ratio); }
 .descriptions > div { grid-area: 1 / 1; }
 #viewer .descriptions > div { max-height: 24dvh; overflow: auto; }
 .tabs.views { background: var(--line); border-radius: 14px; padding: 4px; gap: 4px; font-weight: 600; }
@@ -200,7 +209,7 @@ dialog[open] { display: flex; flex-direction: column; }
   #viewer[open] { width: 100%; display: flex; gap: 6px; padding: 6px 10px max(6px, env(safe-area-inset-bottom)); }
   #viewer .pane { flex: 1; width: 100%; min-height: 0; }
   #viewer .controls { width: 100%; flex: none; }
-  #viewer .controls .q { display: none; }
+  #viewer .controls .q, #viewer .stamp { display: none; }
   #viewer .choices { flex-direction: row; max-height: 21dvh; margin: 0; overflow: auto; }
   #viewer .step { margin-top: 6px; }
   #viewer .tabs button { flex: 1; }
@@ -442,16 +451,22 @@ function confirmAll() {
 }
 
 // All marks of a block share one numbering (1, 2, …), so «arrow 3» is unique per block.
-const visuals = b => b.kind === 'pick' ? b.options : b.kind === 'compare' ? [b.before, b.after] : b.visual ? [b.visual] : [];
+const visuals = b => b.kind === 'pick' ? b.options : b.kind === 'compare' ? [b.before, b.after] : b.visuals || (b.visual ? [b.visual] : []);
+// Commits show 7 characters; a name such as «main» stays whole.
+const sha = c => /^[0-9a-f]{8,40}$/i.test(c) ? String(c).slice(0, 7) : esc(c);
 const blockMarks = b => visuals(b).flatMap(v => v.marks || []);
 const firstMark = (b, j) => visuals(b).slice(0, j).reduce((n, v) => n + (v.marks?.length || 0), 1);
-const hasVariants = b => b?.kind === 'pick' && b.options.length >= 2 && b.options.every(o => o.img || o.src);
+// Variants share one frame with a View switch: the options of a pick, or the `visuals` of a question or info block.
+const hasVariants = b => !!b && b.kind !== 'compare' && visuals(b).length >= 2 && visuals(b).every(v => v.img || v.src);
+// A pick's variants carry the answer letters. Pictures of a question carry numbers, because its letters are the answers.
+const viewKey = (b, j) => b.kind === 'pick' ? L(j) : String(j + 1);
+const viewName = (b, j) => [viewKey(b, j), visuals(b)[j].name || visuals(b)[j].label].filter(Boolean).join(' · ');
 const canFlip = b => hasVariants(b) || (b?.kind === 'compare' && !b.before.file);
 
 const VIS = {}; // visual element id -> { v, first }: which spec visual it shows and its first mark number
 // Media in the feed and in the full-screen viewer share the same mark numbering.
 function visual(v, device, firstMark, caption, open = '') {
-  const stamp = v.commit ? '<span class="stamp">' + esc(v.commit) + '</span>' : '';
+  const stamp = v.commit ? '<span class="stamp" title="' + esc(v.commit) + '">' + sha(v.commit) + '</span>' : '';
   const cap = caption || (open && stamp) ? '<figcaption class="side">' + esc(caption) + stamp +
     (open ? '<button onclick="' + open + '">Full image ↗</button>' : '') + '</figcaption>' : '';
   const start = '<figure class="fig">' + cap;
@@ -528,52 +543,49 @@ function layout(root = document) {
   root.querySelectorAll('.vis img').forEach(img => { if (img.complete && img.naturalWidth) sizeImage(img); });
 }
 
-// Separate nearby labels vertically. Mocks keep their numbered badges in the outer gutters.
+// A before/after picture, and any single picture in the viewer, carries numbered pins: the tip points at the spot.
+// Variants and a single picture in the feed keep ring, line and number, with the number in the outer gutter.
 const markSide = m => /e/.test(m.tail || '') ? 'r' : /w/.test(m.tail || '') ? 'l' : m.x < 50 ? 'l' : 'r';
 function sizeMarks(id, ratio) {
   const el = document.getElementById(id); if (!el || !VIS[id]) return;
   const { v, first } = VIS[id]; if (!(v.marks || []).length) return;
   const focus = Number(el.closest('article, dialog').dataset.focus);
   el.classList.toggle('dim', !!focus);
-  const inline = v.img && !el.closest('.variants') && el.closest('.cmp, #viewer');
+  const pins = !el.closest('.variants') && el.closest('.cmp, #viewer');
   const W = 1000, H = W * ratio, px = W / (el.clientWidth || 300); // viewBox units per CSS pixel
   const r = 11 * px, ring = 13 * px, sw = 1.5 * px;
-  const ms = v.marks.map((m, i) => ({ m, n: first + i, side: inline ? (m.x < 50 ? 'r' : 'l') : markSide(m), tx: m.x / 100 * W, ty: m.y / 100 * H }));
-  // Inward labels can meet in the middle, so they share one set of rows.
-  const compact = inline && H < ms.length * 2 * r;
-  const stacks = inline && !compact ? [ms.slice()] : ['l', 'r'].map(side => ms.filter(p => p.side === side));
-  for (const stack of stacks) {
-    stack.sort((a, b) => a.ty - b.ty);
+  const ms = v.marks.map((m, i) => ({ m, n: first + i, side: markSide(m), tx: m.x / 100 * W, ty: m.y / 100 * H }));
+  if (pins) placePins(ms, W, r);
+  else for (const side of ['l', 'r']) {
+    const stack = ms.filter(p => p.side === side).sort((a, b) => a.ty - b.ty);
     const step = stack.length > 1 ? Math.min(2 * r + 4 * px, (H - 2 * r) / (stack.length - 1)) : 0;
     let last = r - step;
-    stack.forEach(p => { p.cy = Math.max(p.ty, last + step); last = p.cy; });
+    stack.forEach(p => { p.cx = side === 'l' ? -(r + 8 * px) : W + r + 8 * px; p.cy = Math.max(p.ty, last + step); last = p.cy; });
     let limit = H - r;
     stack.reverse().forEach(p => { p.cy = Math.max(r, Math.min(p.cy, limit)); limit = p.cy - step; });
   }
   let s = '<svg class="marks" viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">';
-  ms.forEach(({ m, n, side, tx, ty, cy }) => {
-    const color = 'var(--' + tagOf(m) + ')';
-    // Place the label on the roomier side of the target. The full text stays below the image.
-    let cx = side === 'l' ? -(r + 8 * px) : W + r + 8 * px;
-    let label = String(n);
-    if (inline) {
-      const space = (side === 'l' ? tx : W - tx) / px - 48;
-      const limit = Math.min(26, Math.floor(space / 8));
-      const text = n + ' · ' + m.text;
-      if (!compact && limit >= 9) label = text.length > limit ? text.slice(0, limit - 1) + '…' : text;
-      cx = tx + (side === 'l' ? -1 : 1) * (36 + label.length * 4) * px;
-    }
-    const half = Math.max(r, (label.length * 4 + 6) * px);
-    if (inline) cx = Math.max(half, Math.min(cx, W - half));
-    const a = Math.atan2(ty - cy, tx - cx);
-    s += '<g class="mark' + (focus === n ? ' on' : '') + '" data-n="' + n + '">' +
-      '<line x1="' + (cx + Math.cos(a) * r) + '" y1="' + (cy + Math.sin(a) * r) + '" x2="' + (tx - Math.cos(a) * ring) + '" y2="' + (ty - Math.sin(a) * ring) +
-      '" stroke="' + color + '" stroke-width="' + sw + '" stroke-linecap="round"/>' +
-      '<circle cx="' + tx + '" cy="' + ty + '" r="' + ring + '" fill="none" stroke="' + color + '" stroke-width="' + sw * 1.2 + '"/>' +
-      '<rect x="' + (cx - half) + '" y="' + (cy - r) + '" width="' + 2 * half + '" height="' + 2 * r + '" rx="' + r + '" fill="' + color + '"/>' +
-      '<text x="' + cx + '" y="' + cy + '" fill="#fff" font-family="ui-monospace,monospace" font-weight="800" font-size="' + r * 1.1 + '" text-anchor="middle" dominant-baseline="central">' + esc(label) + '</text></g>';
+  ms.forEach(({ m, n, tx, ty, cx, cy }) => {
+    const color = 'var(--' + tagOf(m) + ')', a = Math.atan2(ty - cy, tx - cx);
+    const at = (d, turn = 0) => (cx + Math.cos(a + turn) * d) + ' ' + (cy + Math.sin(a + turn) * d);
+    s += '<g class="mark' + (focus === n ? ' on' : '') + '" data-n="' + n + '">' + (pins
+      ? '<path d="M' + at(r, -.6) + ' L' + at(Math.hypot(tx - cx, ty - cy) - 3 * px) + ' L' + at(r, .6) + 'z" fill="' + color + '" stroke="#fff" stroke-width="' + sw + '"/>'
+      : '<path d="M' + at(r) + ' L' + at(Math.hypot(tx - cx, ty - cy) - ring) + '" stroke="' + color + '" stroke-width="' + sw + '" stroke-linecap="round"/>' +
+        '<circle cx="' + tx + '" cy="' + ty + '" r="' + ring + '" fill="none" stroke="' + color + '" stroke-width="' + sw * 1.2 + '"/>') +
+      '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + color + '"' + (pins ? ' stroke="#fff" stroke-width="' + sw + '"' : '') + '/>' +
+      '<text x="' + cx + '" y="' + cy + '" fill="#fff" font-family="ui-monospace,monospace" font-weight="800" font-size="' + r * 1.1 + '" text-anchor="middle" dominant-baseline="central">' + n + '</text></g>';
   });
   el.querySelector('svg.marks').outerHTML = s + '</svg>';
+}
+
+// Put each pin head above its spot, or below it at the top edge. A head that would cover another one moves sideways.
+function placePins(ms, W, r) {
+  ms.forEach((p, i) => {
+    p.cy = p.ty + (p.ty < 3 * r ? 2 : -2) * r;
+    const x = Math.max(r, Math.min(p.tx, W - r)), step = (x > W / 2 ? -.5 : .5) * r;
+    for (p.cx = x; p.cx >= r && p.cx <= W - r && ms.slice(0, i).some(q => Math.hypot(q.cx - p.cx, q.cy - p.cy) < 2.2 * r);) p.cx += step;
+    p.cx = Math.max(r, Math.min(p.cx, W - r));
+  });
 }
 
 // The notes for one visual's arrows, numbered from `first`; click one to highlight its arrow.
@@ -854,8 +866,9 @@ function block(b, i) {
   const rec = b.recommend && b.options?.[b.recommend.charCodeAt(0) - 65];
   let body = '', n = 1;
   if (hasVariants(b)) {
-    body = '<div class="cmp variants' + fit + gut + '">' + b.options.map((o, j) =>
-      visual(o, dev, firstMark(b, j), L(j) + ' · ' + o.name, open(j))
+    if (b.body) body = '<div class="detail">' + b.body + '</div>';
+    body += '<div class="cmp variants' + (b.kind === 'pick' ? '' : ' pictures') + fit + gut + '">' + visuals(b).map((v, j) =>
+      visual(v, dev, firstMark(b, j), viewName(b, j), open(j))
     ).join('') + switches(b) + descriptions(b) + '</div>';
   } else if (b.kind === 'pick') {
     body = '<div class="cards' + fit + gut + '">' + b.options.map((o, j) => {
@@ -871,7 +884,7 @@ function block(b, i) {
       VIS[id] = { before: b.before, after: b.after };
       body = '<div class="txt" id="' + id + '"><div class="meta">Loading diff…</div></div>';
     } else {
-      body = '<div class="cmp' + fit + (b.before.src || b.after.src ? gut : '') + '">' +
+      body = '<div class="cmp' + fit + '">' +
         visual(b.before, dev, 1, b.before.label || 'Before', open(0)) +
         visual(b.after, dev, afterFirst, b.after.label || 'After', open(1)) +
         switches(b) + '</div>';
@@ -882,9 +895,9 @@ function block(b, i) {
     if (b.visual) body += '<div class="solo' + (b.visual.file ? '' : fit) + gut + '">' +
       visual(b.visual, dev, 1, b.visual.label, b.visual.file ? '' : open(0)) + notes(b.visual, 1) + '</div>';
   }
-  const head = b.commit || b.after?.commit || b.visual?.commit || R.commit;
+  const head = b.commit || b.after?.commit || (b.visual || b.visuals?.[0])?.commit || R.commit;
   return '<article data-i="' + i + '"><div class="copy"><div class="by"><b>' + String(k).padStart(2, '0') + '</b>' +
-    '<span>' + esc(b.pr || R.project) + (head ? ' · <span class="stamp" title="' + esc(head) + '">' + esc(String(head).slice(0, 8)) + '</span>' : '') +
+    '<span>' + esc(b.pr || R.project) + (head ? ' · <span class="stamp" title="' + esc(head) + '">' + sha(head) + '</span>' : '') +
     '</span>' + flag(b) + '</div>' +
     (changed.has(k) ? '<div class="change">Changed since review</div>' : '') +
     '<h2>' + esc(b.title) + '</h2>' + (b.question ? '<div class="q muted">' + rich(b.question) + '</div>' : '') +
@@ -937,15 +950,15 @@ function nextOpen() {
 // View buttons only change the picture. The separate choices below record the answer.
 function switches(b) {
   const variants = hasVariants(b);
-  const labels = variants ? b.options.map((_, j) => L(j)) : ['Before', 'After'];
+  const labels = variants ? visuals(b).map((_, j) => viewKey(b, j)) : ['Before', 'After'];
   return (variants ? '<div class="tabs views" role="group" aria-label="View variant"><span>View</span>' : '<div class="tabs">') +
-    labels.map((name, j) => '<button' + (variants ? ' aria-label="View ' + name + ' · ' + esc(b.options[j].name) + '"' : '') +
+    labels.map((name, j) => '<button' + (variants ? ' aria-label="View ' + esc(viewName(b, j)) + '"' : '') +
       ' onclick="switchSide(' + j + ', this.closest(&quot;.cmp, dialog&quot;), this)">' + name + '</button>').join('') + '</div>';
 }
 
 function descriptions(b, enlarged = false) {
-  return '<div class="descriptions" aria-live="polite">' + b.options.map((o, j) =>
-    '<div>' + (enlarged ? '<strong>' + L(j) + ' · ' + esc(o.name) + '</strong>' : '') +
+  return '<div class="descriptions" aria-live="polite">' + visuals(b).map((o, j) =>
+    '<div>' + (enlarged ? '<strong>' + esc(viewName(b, j)) + '</strong>' : '') +
     (o.desc ? '<div class="muted">' + rich(o.desc) + '</div>' : '') + notes(o, firstMark(b, j)) + '</div>'
   ).join('') + '</div>';
 }
@@ -961,11 +974,10 @@ function openImage(i, j) {
   viewer.dataset.i = i;
   viewer.dataset.focus = articles[i].dataset.focus || 0;
   viewer.innerHTML = '<div class="panel-head"><strong>' + (i + 1) + ' / ' + articles.length + ' · ' + esc(b.title) +
-    '</strong><button class="rounds" onclick="showRounds()">Rounds</button>' +
+    '</strong><span class="stamp"></span><button class="rounds" onclick="showRounds()">Rounds</button>' +
     '<button aria-label="Close image" onclick="viewer.close()">×</button></div>' +
-    '<div class="pane ' + esc(device) + (variants ? ' variants' : '') + (media.some(v => (variants || v.src) && v.marks?.length) ? ' gut' : '') + '">' +
-    media.map((v, side) => visual(v, device, firstMark(b, media.length > 1 ? side : j)) +
-      (v.commit ? '<span class="stamp">' + esc(v.commit) + '</span>' : '')).join('') +
+    '<div class="pane ' + esc(device) + (variants ? ' variants' : '') + (variants && b.kind !== 'pick' ? ' pictures' : '') + (variants && media.some(v => v.marks?.length) ? ' gut' : '') + '">' +
+    media.map((v, side) => visual(v, device, firstMark(b, media.length > 1 ? side : j))).join('') +
     '</div>' + (media.length > 1 ? switches(b) : '') +
     '<div class="controls">' + (b.question ? '<div class="q">' + rich(b.question) + '</div>' : '') +
     (variants ? descriptions(b, true) : '') +
@@ -994,11 +1006,8 @@ function switchSide(side, root = viewer, button = null) {
   }
   root.dataset.side = side;
   root.querySelectorAll('.descriptions > div').forEach((el, j) => el.classList.toggle('inactive', j !== side));
-  root.querySelectorAll('.fig').forEach((el, j) => {
-    el.classList.toggle('inactive', j !== side);
-    const stamp = el.nextElementSibling;
-    if (stamp?.classList.contains('stamp')) stamp.hidden = j !== side;
-  });
+  root.querySelectorAll('.fig').forEach((el, j) => el.classList.toggle('inactive', j !== side));
+  if (root === viewer) root.querySelector('.stamp').innerHTML = sha(VIS[root.querySelectorAll('.vis')[side].id].v.commit ?? '');
   // A shorter image can put the phone switch above the header. Keep the comparison in view.
   if (root !== viewer && !root.matches('.variants') && button && button.getBoundingClientRect().top < document.getElementById('nav').offsetHeight) {
     root.scrollIntoView({ block: 'start' });
@@ -1037,7 +1046,7 @@ function renderReview() {
     const outdated = R.blocks.findIndex((b, i) => b.options?.length && changed.has(i + 1));
     const open = R.blocks.filter((b, i) => suggest(i)).length, signoff = isSignoff() && open;
     const unpicked = R.blocks.filter((b, i) => b.options && b.options.length && !picks[i + 1] && !suggest(i)).length;
-    m.innerHTML = '<strong>' + esc(R.title) + '</strong> <span class="stamp">' + esc(R.commit) + '</span>' +
+    m.innerHTML = '<strong>' + esc(R.title) + '</strong> <span class="stamp">' + sha(R.commit ?? '') + '</span>' +
       R.blocks.map((b, i) => {
         const p = picks[i + 1], s = suggest(i), o = (p || s) && b.options ? b.options[(p || s).charCodeAt(0) - 65] : null;
         const answer = o && p ? '<b>' + p + '</b> · ' + esc(o.name) + (b.recommend === p ? ' <span class="star">★</span>' : '')
@@ -1066,7 +1075,7 @@ function shortcuts(includeJump = false) {
     const last = Math.min(9, articles.length);
     if (includeJump) keys.push([last === 1 ? '1' : '1–' + last, 'Jump']);
   }
-  if (canFlip(b)) keys.push(['← →', hasVariants(b) ? 'Options' : 'Before / After']);
+  if (canFlip(b)) keys.push(['← →', !hasVariants(b) ? 'Before / After' : b.kind === 'pick' ? 'Options' : 'Pictures']);
   if (b?.options?.length) keys.push([b.options.length === 1 ? 'A' : 'A–' + L(b.options.length - 1), 'Pick']);
   if (b && blockMarks(b).length) {
     if (!viewer.open || canFlip(b)) keys.push(['M', 'Step marks']);
@@ -1375,7 +1384,7 @@ function onShortcut(e) {
     if (!focus && hasVariants(b)) {
       // Start with the visible variant's marks before continuing through the block.
       const side = Number(articles[i].querySelector('.variants').dataset.side);
-      const count = b.options[side].marks?.length;
+      const count = visuals(b)[side].marks?.length;
       if (count) focus = firstMark(b, side) + (step > 0 ? -1 : count);
     }
     setFocus(i, focus + step);

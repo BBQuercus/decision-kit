@@ -16,9 +16,11 @@ Use a round when the human must see something to decide: a UI change, a refactor
    - `img`: a screenshot or plot (PNG, JPEG, WebP, SVG).
    - `src`: an HTML page – a UI mock or an interactive chart (Plotly, Vega). It renders at device size (`device`: phone 390×844, tablet 1180×820, desktop 1440×900).
    - `file`: a text file. `.md` renders as Markdown, `.csv`/`.tsv`/`.json` as a table, anything else as code.
+   One image shows one screen. For several screens of one finding use `visuals`; never join them into one wide image.
+   Take before and after with the same data and in a working state (no missing map tiles or API-key errors), so only the change differs.
    Take screenshots after the last code change. Copy text files as they are (for a diff: `git show <base>:path > before.py`).
 3. **Write `round.json`** (spec below).
-4. **Mark what matters.** Every visible change gets a `changed` mark. Use `look` for a spot the human must check and `critique` for a spot you are unsure about. Keep it to 6 marks per visual or fewer. On an image or mock, a mark is `x`/`y` in % of the picture. On a text file, a mark is `line` (1-based; a data row for tables).
+4. **Mark what matters.** Every visible change gets a `changed` mark. Use `look` for a spot the human must check and `critique` for a spot you are unsure about. Keep it to 6 marks per visual or fewer, and say what changed («Sorted by last name», not «Order»). On an image or mock, a mark is `x`/`y` in % of the picture. On a text file, a mark is `line` (1-based; a data row for tables).
 5. **Run `decide check <folder>`.** Fix every `error` and every `warn` (a stale file warning means: take the shot again). A passing check also resets Send, so run it again after every change to a round you already sent.
 6. **Send the URL** that `decide check` prints, with one line on what the round holds.
 7. **Wait for Send.** Run `decide wait <folder>`. It blocks until the human taps Send, then prints each block's pick and note. If your harness can run a command in the background and wake you when it exits, do that and end your turn; otherwise run it in the foreground. Never ask the human to tell you they are done. On a timeout (exit 3; your harness may also stop it), run it again. If the human answers in chat first, stop the wait and use their reply.
@@ -34,7 +36,7 @@ Use a round when the human must see something to decide: a UI change, a refactor
 - At most 5 options per block (keys A–E). Give options plain names («Dropdown», not «A – Dropdown»): the page adds the letter.
 - Refer to blocks and options by position in chat: «2» is block 2, «2B» is its option B.
 - If every `pick` option has an `img` or `src`, **View** switches variants in one frame. Press F to enlarge and cycle through them. A–E still pick an answer. Use each option’s `desc` and marks to explain the difference.
-- On a phone, `compare` starts with After. Desktop shows both images side by side. Tap an image to fit it above the controls. Press F to flip, N for the next open decision or G to find another round. Hover or hold to hide the marks. Keep mark text short. The full text appears below.
+- On a phone, `compare` starts with After. Desktop shows both images side by side; a `tablet` or `desktop` pair takes the full window width, so set `device`. Tap an image to fit it above the controls. Press F to flip, N for the next open decision or G to find another round. Hover or hold to hide the marks. The picture carries only numbered pins; the mark texts are in the list below.
 - Two text files show one diff. Code uses a unified diff, Markdown uses a redline, and tables match rows by their first column.
 - In a `compare` block, and in every block of a round whose title or folder contains «sign-off», the page shows `recommend` as a dashed suggestion. In a sign-off round, one «Confirm and send» button saves all suggestions and sends. Set `recommend` there only when you would ship it.
 - `question`, `why` and option `desc` are plain text with a few inline tags allowed: `<b>`, `<i>`, `<em>`, `<strong>`, `<code>`, `<br>`. Other tags show as text.
@@ -72,11 +74,11 @@ Use a round when the human must see something to decide: a UI change, a refactor
 - For several PRs, set each block’s `commit` to its head SHA. Otherwise the page uses `after.commit`, then `visual.commit`, then the round commit. Keep block numbers stable across updates. When the head changes, «Changed since review» asks the human to pick again. Older picks without a recorded head stay valid.
 - Block: `kind` (`pick` | `question` | `compare` | `info`), `title`, optional `question`, `device`, `recommend`, `why`.
   - `pick`: `options`, each with `name`, optional `desc`, and one of `img`/`src`/`file`.
-  - `question`: `options` (`name`, `desc`), optional `visual`.
+  - `question`: `options` (`name`, `desc`), optional `visual`, or `visuals`: 2–4 images or mocks, each with a `label`, behind a numbered **View** switch.
   - `compare`: `before` and `after` visuals (both text files, or both images/mocks), optional `options`.
-  - `info`: `body` (HTML), optional `visual` and `options`.
+  - `info`: `body` (HTML), optional `visual` or `visuals`, and `options`.
 - Visual: one of `img`/`src`/`file`, optional `label` (caption), `commit`, `marks`.
-- Mark: `text`, `x`+`y` (images, mocks) or `line` (text files), optional `tag` (`changed` | `look` | `critique`), `tail` (`e`/`w`: force the badge to the right/left gutter).
+- Mark: `text`, `x`+`y` (images, mocks) or `line` (text files), optional `tag` (`changed` | `look` | `critique`), `tail` (`e`/`w`: force the badge to the right/left gutter; pins in a `compare` ignore it).
 
 ## Commands
 

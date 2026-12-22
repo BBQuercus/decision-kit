@@ -186,3 +186,54 @@ def test_arrows_move_between_blocks_and_between_sides(browser):
     assert block.inner_text() == "Block 3"
     assert not writes
     page.close()
+
+
+def test_wide_pairs_use_the_window_and_pins_stay_on_their_picture(browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    crowd = [{"x": x, "y": y, "text": f"Mark {x} {y}"} for x, y in ((1, 1), (50, 50), (51, 50), (52, 50), (99, 99))]
+    pair = {
+        "kind": "compare",
+        "title": "Pair",
+        "before": {"img": "250.svg", "commit": "a" * 40},
+        "after": {"img": "250.svg", "label": "After · main", "marks": crowd},
+    }
+    load(page, [pair | {"device": "desktop"}, pair | {"device": "phone"}])
+    page.wait_for_function("document.querySelectorAll('.cmp')[1].querySelectorAll('.mark').length === 5")
+    wide, phone = page.locator("article").all()
+    assert wide.locator(".vis").first.bounding_box()["width"] > 600
+    assert phone.locator(".vis").first.bounding_box()["width"] < 400
+    assert wide.locator(".side .stamp").inner_text() == "a" * 7
+
+    # The picture shows numbers only. Every pin head is inside the picture and none hides another one.
+    assert wide.locator(".mark text").all_text_contents() == ["1", "2", "3", "4", "5"]
+    picture = wide.locator(".vis").nth(1).bounding_box()
+    heads = [c.bounding_box() for c in wide.locator(".mark circle").all()]
+    for i, head in enumerate(heads):
+        assert picture["x"] - 2 <= head["x"] and head["x"] + head["width"] <= picture["x"] + picture["width"] + 2
+        assert picture["y"] - 2 <= head["y"] and head["y"] + head["height"] <= picture["y"] + picture["height"] + 2
+        assert all(abs(head["x"] - o["x"]) + abs(head["y"] - o["y"]) > head["width"] * 0.8 for o in heads[:i])
+    page.close()
+
+
+def test_a_question_flips_through_its_pictures_without_an_answer(browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    visuals = [
+        {"img": "800.svg", "label": "iPad"},
+        {"img": "250.svg", "label": "Mac", "marks": [{"x": 9, "y": 9, "text": "Cut off"}]},
+    ]
+    options = [{"name": "Do"}, {"name": "Skip"}]
+    writes = load(page, [{"kind": "question", "title": "Words break", "visuals": visuals, "options": options}])
+    feed = page.locator("article")
+    assert feed.locator(".tabs button").all_inner_texts() == ["1", "2"]
+    page.keyboard.press("ArrowRight")
+    assert feed.locator("figcaption:visible").inner_text().startswith("2 · Mac")
+    assert feed.get_by_text("Cut off").is_visible()
+    # The upright picture next to it does not shrink the wide one.
+    assert feed.locator(".vis:visible").bounding_box()["width"] > 550
+    page.keyboard.press("f")
+    assert page.locator("#viewer .tabs [aria-pressed=true]").inner_text() == "2"
+    assert not writes
+    page.keyboard.press("b")
+    page.evaluate("saving")
+    assert writes == [("picks", {"1": "B"})]
+    page.close()
