@@ -240,6 +240,8 @@ def test_a_question_flips_through_its_pictures_without_an_answer(browser):
     page.keyboard.press("ArrowRight")
     assert feed.locator("figcaption:visible").inner_text().startswith("3 · Mac")
     assert feed.get_by_text("Cut off").is_visible()
+    picture, pin = feed.locator(".vis:visible").bounding_box(), feed.locator(".mark circle:visible").bounding_box()
+    assert picture["x"] <= pin["x"] and picture["y"] <= pin["y"]
     assert feed.locator(".vis:visible").bounding_box()["width"] > 550
     page.keyboard.press("f")
     assert page.locator("#viewer .tabs [aria-pressed=true]").inner_text() == "3"

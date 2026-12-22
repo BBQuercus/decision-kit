@@ -2,8 +2,8 @@
 
 format  # Handler.log_message(format, *args): signature fixed by BaseHTTPRequestHandler, the override silences logs
 
-# SPEC TypedDict keys: read from round.json by key (spec["blocks"], m.get("tail") …), never as attributes.
-text, tag, tail, auto, line  # Mark
+# SPEC TypedDict keys: read from round.json by key (spec["blocks"], m.get("tag") …), never as attributes.
+text, tag, auto, line  # Mark
 img, src, file, label  # Visual
 desc  # Option
 question, recommend, why, options, pr, risk, visuals  # Block
