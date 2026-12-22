@@ -1299,11 +1299,11 @@ function track() {
   // Chromium can adjust the bottom position as it unloads embedded frames.
   if (jumpY === undefined || Math.abs(scrollY - jumpY) > 4) {
     jumpY = undefined;
-    // The keys act on the first block whose title shows in the top third of the window, not on the rest of the one
-    // above it. Without a title there, they act on the block that fills the window.
+    // The keys act on the first block that starts in the top third of the window, not on the rest of the one above it.
+    // If none starts there, they act on the block that fills the window.
     const header = document.getElementById('nav').offsetHeight, tops = articles.map(a => a.getBoundingClientRect().top);
-    const title = tops.findIndex(top => top > header - 16 && top <= innerHeight / 3);
-    const i = title < 0 ? Math.max(0, tops.findLastIndex(top => top <= header)) : title;
+    const start = tops.findIndex(top => top > header - 16 && top <= innerHeight / 3);
+    const i = start < 0 ? Math.max(0, tops.findLastIndex(top => top <= header)) : start;
     if (cur !== i) { cur = i; updateKeys(); }
   }
   clearTimeout(positionTimer); positionTimer = setTimeout(remember, 150);
@@ -1422,7 +1422,8 @@ addEventListener('touchend', e => {
   if (!tx0 || viewer.open || review.open || help.open || rounds.open) return; const dx = e.changedTouches[0].clientX - tx0[0], dy = e.changedTouches[0].clientY - tx0[1];
   if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) go(cur + (dx < 0 ? 1 : -1));
 }, { passive: true });
-addEventListener('resize', () => { if (R) { layout(); track(); } });
+// A resize moves the page under the target of a jump. The target stays the active block.
+addEventListener('resize', () => { if (R) { layout(); if (jumpY !== undefined) jumpY = scrollY; track(); } });
 addEventListener('hashchange', () => { if (R) go(+location.hash.slice(1) - 1, false); });
 // Touch has no hover: holding a finger on an image hides its arrows until release (the CSS turns off the iOS image preview).
 addEventListener('pointerdown', e => { const v = e.pointerType === 'touch' && e.target.closest('.vis'); if (v) v.classList.add('peek'); });

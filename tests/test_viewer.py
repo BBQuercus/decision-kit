@@ -335,3 +335,15 @@ def test_keys_act_on_a_short_block_at_the_top_and_not_on_the_next_one(browser):
         )
         page.wait_for_function("document.querySelector('#keys b').textContent === 'Block 5'")
     page.close()
+
+
+def test_a_resize_keeps_the_target_of_a_jump_active(browser):
+    page = browser.new_page(viewport={"width": 800, "height": 900})
+    load(page, [{"kind": "question", "title": "Ship", "question": "Why? " * 150, "options": [{"name": "Yes"}]}] * 4)
+    for n in (2, 3):
+        page.keyboard.press("ArrowDown")
+        page.wait_for_function(f"document.querySelector('#keys b').textContent === 'Block {n}'")
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.evaluate("new Promise(done => setTimeout(done, 200))")  # a late scroll event must not change it either
+    assert page.locator("#keys b").inner_text() == "Block 3"
+    page.close()
