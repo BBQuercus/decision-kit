@@ -83,9 +83,9 @@ def test_viewing_variants_keeps_the_frame_and_answer_separate(browser, touch):
     activate(viewer.get_by_role("button", name="View E"))
     assert frame(viewer) == pytest.approx(enlarged, abs=1)
     assert viewer.get_by_text("Extra rows").is_visible()
-    assert viewer.locator(".mark:visible").get_attribute("data-n") == "2"
+    assert viewer.locator(".mark text:visible").text_content() == "2"
     page.keyboard.press("m")
-    assert viewer.locator(".mark.on:visible").get_attribute("data-n") == "2"
+    assert viewer.locator(".mark.on text:visible").text_content() == "2"
     page.keyboard.press("f")
     assert viewer.locator(".tabs [aria-pressed=true]").inner_text() == "A"
     assert not viewer.locator(".vis.dim:visible").count()
@@ -185,4 +185,85 @@ def test_arrows_move_between_blocks_and_between_sides(browser):
     press("ArrowRight")
     assert block.inner_text() == "Block 3"
     assert not writes
+    page.close()
+
+
+def test_wide_pairs_use_the_window_and_pins_stay_on_their_picture(browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    spots = [(1, 1), *((x, 50) for x in range(50, 56)), (99, 99)]
+    crowd = [{"x": x, "y": y, "text": f"Mark {x} {y}"} for x, y in spots]
+    pair = {
+        "kind": "compare",
+        "title": "Pair",
+        "before": {"img": "250.svg", "commit": "a" * 40},
+        "after": {"img": "250.svg", "label": "After · main", "marks": crowd},
+    }
+    load(page, [pair | {"device": "desktop"}, pair | {"device": "phone"}])
+    page.wait_for_function("document.querySelectorAll('.cmp')[1].querySelectorAll('.mark text').length === 8")
+    wide, phone = page.locator("article").all()
+    assert wide.locator(".vis").first.bounding_box()["width"] > 600
+    assert phone.locator(".vis").first.bounding_box()["width"] < 400
+    assert wide.locator(".side .stamp").inner_text() == "a" * 7
+
+    # The picture shows numbers only. Every pin head is inside the picture and none hides another one.
+    assert wide.locator(".mark text").all_text_contents() == list("12345678")
+    picture = wide.locator(".vis").nth(1).bounding_box()
+    heads = [c.bounding_box() for c in wide.locator(".mark circle").all()]
+    for i, head in enumerate(heads):
+        assert picture["x"] - 2 <= head["x"] and head["x"] + head["width"] <= picture["x"] + picture["width"] + 2
+        assert picture["y"] - 2 <= head["y"] and head["y"] + head["height"] <= picture["y"] + picture["height"] + 2
+        assert all(abs(head["x"] - o["x"]) + abs(head["y"] - o["y"]) > head["width"] * 0.8 for o in heads[:i])
+
+    # Enlarged, the pins still have their texts next to the picture, for the visible side only.
+    page.keyboard.press("f")
+    assert page.locator("#viewer").get_by_text("Mark 50 50").is_visible()
+    page.keyboard.press("f")
+    assert not page.locator("#viewer").get_by_text("Mark 50 50").is_visible()
+    page.close()
+
+
+def test_a_question_flips_through_its_pictures_without_an_answer(browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    visuals = [
+        {"img": "800.svg", "label": "iPad"},
+        {"src": "mock.html", "label": "Mock"},
+        {"img": "250.svg", "label": "Mac", "marks": [{"x": 9, "y": 9, "text": "Cut off"}]},
+    ]
+    options = [{"name": "Do"}, {"name": "Skip"}]
+    question = {"kind": "question", "title": "Words break", "device": "desktop"}
+    writes = load(page, [question | {"visuals": visuals, "options": options}])
+    feed = page.locator("article")
+    assert feed.locator(".tabs button").all_inner_texts() == ["1", "2", "3"]
+    page.keyboard.press("ArrowRight")
+    # The upright picture shrinks neither the desktop mock nor the wide picture.
+    assert feed.locator(".vis:visible").bounding_box()["width"] > 550
+    page.keyboard.press("ArrowRight")
+    assert feed.locator("figcaption:visible").inner_text().startswith("3 · Mac")
+    assert feed.get_by_text("Cut off").is_visible()
+    assert feed.locator(".vis:visible").bounding_box()["width"] > 550
+    page.keyboard.press("f")
+    assert page.locator("#viewer .tabs [aria-pressed=true]").inner_text() == "3"
+    assert not writes
+    page.keyboard.press("b")
+    page.evaluate("saving")
+    assert writes == [("picks", {"1": "B"})]
+    page.close()
+
+
+def test_a_question_with_pictures_names_its_answers_on_a_phone(browser):
+    page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    names = ["Do", "Skip", "Mock first", "Later"]
+    visuals = [{"img": "1800.svg", "marks": [{"x": 50 + n, "y": 50, "text": f"Mark {n}"} for n in range(6)]}] * 2
+    pair = {"kind": "compare", "title": "Pair", "before": visuals[0], "after": visuals[0]}
+    question = {"kind": "question", "title": "Shots", "visuals": visuals, "options": [{"name": n} for n in names]}
+    load(page, [question, pair])
+    page.locator("article .shot, article .side button").first.tap()
+    for button, name in zip(page.locator("#viewer .choice").all(), names, strict=True):
+        box = button.locator("b span").bounding_box()
+        assert name in button.inner_text() and box["width"] > 10
+    page.keyboard.press("Escape")
+
+    # Six pins on a long, narrow picture still find a place each.
+    heads = [c.bounding_box() for c in page.locator("article").nth(1).locator(".mark circle:visible").all()]
+    assert len({(round(h["x"]), round(h["y"])) for h in heads}) == 6
     page.close()

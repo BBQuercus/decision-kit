@@ -96,6 +96,7 @@ class Block(TypedDict):
     after: NotRequired[Visual]  # compare
     body: NotRequired[str]  # info: trusted HTML
     visual: NotRequired[Visual]  # info / question: optional visual with marks
+    visuals: NotRequired[list[Visual]]  # info / question: 2-4 images or mocks, one screen each, behind a View switch
 
 
 class Round(TypedDict):
@@ -208,8 +209,15 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
         if not p.is_relative_to(rdir.resolve()) or not p.is_file():
             errors.append(f"{where}: file not found in the round folder: {name}")
             return
-        if keys[0] == "img" and not image_size(p):
-            errors.append(f"{where}: not a readable PNG/JPEG/WebP/SVG: {name}")
+        if keys[0] == "img":
+            size = image_size(p)
+            if not size:
+                errors.append(f"{where}: not a readable PNG/JPEG/WebP/SVG: {name}")
+            elif size[0] > 2000 and size[0] > 2 * size[1]:
+                warns.append(
+                    f"{where}: {name} is {size[0]}×{size[1]}, unreadable on a phone – "
+                    "crop it, or give each screen its own image in 'visuals'"
+                )
         if commit_time and p.stat().st_mtime < commit_time:
             warns.append(f"{where}: {name} is older than commit {spec['commit']} – stale?")
         for i, m in enumerate(v.get("marks", []), 1):
@@ -223,6 +231,8 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
                     f"{where} mark {i}: "
                     + ("describe this auto-placed arrow, or delete it" if m.get("auto") else "needs 'text'")
                 )
+            elif len(m["text"].split()) == 1:
+                warns.append(f"{where} mark {i}: «{m['text']}» is one word – say what changed")
             if m.get("tag", "changed") not in TAGS:
                 errors.append(f"{where} mark {i}: tag must be changed/look/critique")
 
@@ -258,11 +268,18 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
                 errors.append(f"{where}: before and after must both be text files ('file'), or both visuals")
         if kind in ("info", "question") and "visual" in b:
             visual(f"{where} visual", b["visual"], need=True)
+        if "visuals" in b:
+            if kind not in ("info", "question") or "visual" in b or not 2 <= len(b["visuals"]) <= 4:
+                errors.append(f"{where}: 'visuals' holds 2-4 images of a question or info block, without 'visual'")
+            for i, v in enumerate(b["visuals"], 1):
+                visual(f"{where} visual {i}", v, need=True)
+                if "file" in v:
+                    errors.append(f"{where} visual {i}: 'visuals' takes 'img' or 'src', not a text file")
         # A section header («Proposals:», «Part 2») is a page with nothing to see or decide.
         if (
             kind == "info"
             and not opts
-            and "visual" not in b
+            and not b.keys() & {"visual", "visuals"}
             and len(html.unescape(re.sub(r"<[^>]*>", "", str(b.get("body") or ""))).strip()) < 120  # shown text
         ):
             warns.append(f"{where}: info block with almost no content – drop it; say it in the next question")

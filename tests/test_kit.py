@@ -65,6 +65,23 @@ def test_check_warns_about_a_section_header_block(rounds: Path) -> None:
     assert any("block 2: info block with almost no content" in w for w in warns), warns
 
 
+def test_check_covers_several_pictures_wide_images_and_one_word_marks(rounds: Path) -> None:
+    rdir = rounds / "demo" / "tour"
+    header = b"\x89PNG\r\n\x1a\n" + b"\0" * 8
+    (rdir / "glued.png").write_bytes(header + (4223).to_bytes(4) + (1100).to_bytes(4))
+    (rdir / "retina.png").write_bytes(header + (2880).to_bytes(4) + (1800).to_bytes(4))
+    shot = {"img": "retina.png", "marks": [{"x": 5, "y": 5, "text": "Order"}]}
+    block = {"kind": "info", "title": "Shots", "visuals": [shot, {"img": "glued.png"}]}
+    edit_spec(rdir, lambda s: s["blocks"].insert(0, block))
+    errors, warns = cli.check_round(rdir)
+    assert not errors
+    assert len(warns) == 2 and "«Order» is one word" in warns[0] and "4223×1100" in warns[1]
+
+    edit_spec(rdir, lambda s: s["blocks"][0].update(visuals=[{"file": "slow_query.sql"}]))
+    errors, _ = cli.check_round(rdir)
+    assert any("2-4 images" in e for e in errors) and any("not a text file" in e for e in errors), errors
+
+
 def test_text_diff_lines_turns_replace_into_delete_then_insert() -> None:
     ops = cli.text_diff("a\nb\nc\n", "a\nB\nc\nd\n", "lines")
     assert [(o["op"], o["a0"], o["b0"], o["items"]) for o in ops] == [
