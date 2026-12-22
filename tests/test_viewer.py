@@ -248,3 +248,22 @@ def test_a_question_flips_through_its_pictures_without_an_answer(browser):
     page.evaluate("saving")
     assert writes == [("picks", {"1": "B"})]
     page.close()
+
+
+def test_a_question_with_pictures_names_its_answers_on_a_phone(browser):
+    page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    names = ["Do", "Skip", "Mock first", "Later"]
+    visuals = [{"img": "1800.svg", "marks": [{"x": 50 + n, "y": 50, "text": f"Mark {n}"} for n in range(6)]}] * 2
+    pair = {"kind": "compare", "title": "Pair", "before": visuals[0], "after": visuals[0]}
+    question = {"kind": "question", "title": "Shots", "visuals": visuals, "options": [{"name": n} for n in names]}
+    load(page, [question, pair])
+    page.locator("article .shot, article .side button").first.tap()
+    for button, name in zip(page.locator("#viewer .choice").all(), names, strict=True):
+        box = button.locator("b span").bounding_box()
+        assert name in button.inner_text() and box["width"] > 10
+    page.keyboard.press("Escape")
+
+    # Six pins on a long, narrow picture still find a place each.
+    heads = [c.bounding_box() for c in page.locator("article").nth(1).locator(".mark circle:visible").all()]
+    assert len({(round(h["x"]), round(h["y"])) for h in heads}) == 6
+    page.close()

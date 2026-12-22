@@ -583,16 +583,17 @@ function sizeMarks(id, ratio) {
   el.querySelector('svg.marks').outerHTML = '<svg class="marks" viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">' + tails + heads + '</svg>';
 }
 
-// Put each pin head above its spot, or below it at the top edge, always inside the picture.
-// A head that would cover another one moves sideways, to the nearest free place.
+// Put each pin head above its spot, or at the nearest place inside the picture that covers no other head and no spot.
+const STEPS = Array.from({ length: 25 }, (_, i) => i / 2 - 6);
+const NEARBY = STEPS.flatMap(x => STEPS.map(y => [x, y])).sort((a, b) => Math.hypot(...a) - Math.hypot(...b)); // in head radii
 function placePins(ms, W, H, r) {
   ms.forEach((p, i) => {
-    p.cy = Math.max(r, Math.min(p.ty + (p.ty < 3 * r && p.ty < H / 2 ? 2 : -2) * r, H - r));
-    const x = Math.max(r, Math.min(p.tx, W - r));
-    const free = cx => cx >= r && cx <= W - r && ms.slice(0, i).every(q => Math.hypot(q.cx - cx, q.cy - p.cy) >= 2.2 * r);
-    let d = 0;
-    while (d < W && !free(x + d) && !free(x - d)) d += r / 2;
-    p.cx = free(x + d) ? x + d : free(x - d) ? x - d : x;
+    const free = ([x, y]) => x >= r && x <= W - r && y >= r && y <= H - r &&
+      ms.slice(0, i).every(q => Math.hypot(q.cx - x, q.cy - y) >= 2.2 * r) &&
+      ms.every(q => Math.hypot(q.tx - x, q.ty - y) >= 1.4 * r);
+    const spot = [p.tx, p.ty - 2 * r];
+    [p.cx, p.cy] = NEARBY.map(([x, y]) => [spot[0] + x * r, spot[1] + y * r]).find(free) ||
+      [Math.max(r, Math.min(spot[0], W - r)), Math.max(r, Math.min(spot[1], H - r))];
   });
 }
 
@@ -858,7 +859,7 @@ function flag(b) {
 
 function choices(b, i) {
   if (!b.options?.length) return '';
-  const label = hasVariants(b) ? '<div class="pick-label">Pick an answer</div>' : '';
+  const label = b.kind === 'pick' && hasVariants(b) ? '<div class="pick-label">Pick an answer</div>' : '';
   return label + '<div class="choices" role="group" aria-label="' + esc(b.title) + '">' + b.options.map((o, j) => {
     const l = L(j), picked = picks[i + 1] === l;
     return '<button class="choice' + (picked ? ' on' : suggest(i) === l ? ' sug' : '') + '" aria-pressed="' + picked +
