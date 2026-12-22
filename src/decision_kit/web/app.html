@@ -566,28 +566,32 @@ function sizeMarks(id, ratio) {
     let limit = H - r;
     stack.reverse().forEach(p => { p.cy = Math.max(r, Math.min(p.cy, limit)); limit = p.cy - step; });
   }
-  let s = '<svg class="marks" viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">';
+  let tails = '', heads = '';
   ms.forEach(({ m, n, tx, ty, cx, cy }) => {
-    const color = 'var(--' + tagOf(m) + ')', a = Math.atan2(ty - cy, tx - cx);
+    const color = 'var(--' + tagOf(m) + ')', a = Math.atan2(ty - cy, tx - cx), far = Math.hypot(tx - cx, ty - cy);
     const at = (d, turn = 0) => (cx + Math.cos(a + turn) * d) + ' ' + (cy + Math.sin(a + turn) * d);
-    s += '<g class="mark' + (focus === n ? ' on' : '') + '" data-n="' + n + '">' + (pins
-      ? '<path d="M' + at(r, -.6) + ' L' + at(Math.hypot(tx - cx, ty - cy) - 3 * px) + ' L' + at(r, .6) + 'z" fill="' + color + '" stroke="#fff" stroke-width="' + sw + '"/>'
-      : '<path d="M' + at(r) + ' L' + at(Math.hypot(tx - cx, ty - cy) - ring) + '" stroke="' + color + '" stroke-width="' + sw + '" stroke-linecap="round"/>' +
-        '<circle cx="' + tx + '" cy="' + ty + '" r="' + ring + '" fill="none" stroke="' + color + '" stroke-width="' + sw * 1.2 + '"/>') +
-      '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + color + '"' + (pins ? ' stroke="#fff" stroke-width="' + sw + '"' : '') + '/>' +
+    const group = '<g class="mark' + (focus === n ? ' on' : '') + '" data-n="' + n + '">';
+    tails += group + (pins
+      ? '<path d="M' + at(r, -.6) + ' L' + at(far) + ' L' + at(r, .6) + 'z" fill="' + color + '" stroke="#fff" stroke-width="' + sw + '"/>'
+      : '<path d="M' + at(r) + ' L' + at(far - ring) + '" stroke="' + color + '" stroke-width="' + sw + '" stroke-linecap="round"/>' +
+        '<circle cx="' + tx + '" cy="' + ty + '" r="' + ring + '" fill="none" stroke="' + color + '" stroke-width="' + sw * 1.2 + '"/>') + '</g>';
+    heads += group + '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + color + '"' + (pins ? ' stroke="#fff" stroke-width="' + sw + '"' : '') + '/>' +
       '<text x="' + cx + '" y="' + cy + '" fill="#fff" font-family="ui-monospace,monospace" font-weight="800" font-size="' + r * 1.1 + '" text-anchor="middle" dominant-baseline="central">' + n + '</text></g>';
   });
-  el.querySelector('svg.marks').outerHTML = s + '</svg>';
+  // Every number lies above every line and pin tip.
+  el.querySelector('svg.marks').outerHTML = '<svg class="marks" viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">' + tails + heads + '</svg>';
 }
 
 // Put each pin head above its spot, or below it at the top edge, always inside the picture.
-// A head that would cover another one moves sideways.
+// A head that would cover another one moves sideways, to the nearest free place.
 function placePins(ms, W, H, r) {
   ms.forEach((p, i) => {
     p.cy = Math.max(r, Math.min(p.ty + (p.ty < 3 * r && p.ty < H / 2 ? 2 : -2) * r, H - r));
-    const x = Math.max(r, Math.min(p.tx, W - r)), step = (x > W / 2 ? -.5 : .5) * r;
-    for (p.cx = x; p.cx >= r && p.cx <= W - r && ms.slice(0, i).some(q => Math.hypot(q.cx - p.cx, q.cy - p.cy) < 2.2 * r);) p.cx += step;
-    p.cx = Math.max(r, Math.min(p.cx, W - r));
+    const x = Math.max(r, Math.min(p.tx, W - r));
+    const free = cx => cx >= r && cx <= W - r && ms.slice(0, i).every(q => Math.hypot(q.cx - cx, q.cy - p.cy) >= 2.2 * r);
+    let d = 0;
+    while (d < W && !free(x + d) && !free(x - d)) d += r / 2;
+    p.cx = free(x + d) ? x + d : free(x - d) ? x - d : x;
   });
 }
 

@@ -83,9 +83,9 @@ def test_viewing_variants_keeps_the_frame_and_answer_separate(browser, touch):
     activate(viewer.get_by_role("button", name="View E"))
     assert frame(viewer) == pytest.approx(enlarged, abs=1)
     assert viewer.get_by_text("Extra rows").is_visible()
-    assert viewer.locator(".mark:visible").get_attribute("data-n") == "2"
+    assert viewer.locator(".mark text:visible").text_content() == "2"
     page.keyboard.press("m")
-    assert viewer.locator(".mark.on:visible").get_attribute("data-n") == "2"
+    assert viewer.locator(".mark.on text:visible").text_content() == "2"
     page.keyboard.press("f")
     assert viewer.locator(".tabs [aria-pressed=true]").inner_text() == "A"
     assert not viewer.locator(".vis.dim:visible").count()
@@ -190,7 +190,8 @@ def test_arrows_move_between_blocks_and_between_sides(browser):
 
 def test_wide_pairs_use_the_window_and_pins_stay_on_their_picture(browser):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
-    crowd = [{"x": x, "y": y, "text": f"Mark {x} {y}"} for x, y in ((1, 1), (50, 50), (51, 50), (52, 50), (99, 99))]
+    spots = [(1, 1), *((x, 50) for x in range(50, 56)), (99, 99)]
+    crowd = [{"x": x, "y": y, "text": f"Mark {x} {y}"} for x, y in spots]
     pair = {
         "kind": "compare",
         "title": "Pair",
@@ -198,14 +199,14 @@ def test_wide_pairs_use_the_window_and_pins_stay_on_their_picture(browser):
         "after": {"img": "250.svg", "label": "After · main", "marks": crowd},
     }
     load(page, [pair | {"device": "desktop"}, pair | {"device": "phone"}])
-    page.wait_for_function("document.querySelectorAll('.cmp')[1].querySelectorAll('.mark').length === 5")
+    page.wait_for_function("document.querySelectorAll('.cmp')[1].querySelectorAll('.mark text').length === 8")
     wide, phone = page.locator("article").all()
     assert wide.locator(".vis").first.bounding_box()["width"] > 600
     assert phone.locator(".vis").first.bounding_box()["width"] < 400
     assert wide.locator(".side .stamp").inner_text() == "a" * 7
 
     # The picture shows numbers only. Every pin head is inside the picture and none hides another one.
-    assert wide.locator(".mark text").all_text_contents() == ["1", "2", "3", "4", "5"]
+    assert wide.locator(".mark text").all_text_contents() == list("12345678")
     picture = wide.locator(".vis").nth(1).bounding_box()
     heads = [c.bounding_box() for c in wide.locator(".mark circle").all()]
     for i, head in enumerate(heads):
