@@ -82,6 +82,22 @@ def test_check_covers_several_pictures_wide_images_and_one_word_marks(rounds: Pa
     assert any("2-4 images" in e for e in errors) and any("not a text file" in e for e in errors), errors
 
 
+def test_check_warns_about_long_questions_and_full_commit_ids(rounds: Path) -> None:
+    rdir, sha = rounds / "demo" / "tour", "0123456789" * 4
+    link = f'<a href="https://example.org/{sha}">{sha[:7]}</a>'
+    texts = [
+        {"question": "<b>x</b>" * 400},
+        {"question": "x" * 401},
+        {"why": f"See {sha}."},
+        {"body": link + "x" * 120},
+    ]
+    blocks = [{"kind": "info", "title": "Text", "body": "y" * 120} | t for t in texts]
+    edit_spec(rdir, lambda s: s.update(blocks=blocks))
+    errors, warns = cli.check_round(rdir)
+    assert not errors
+    assert len(warns) == 2 and "block 2: the question has 401" in warns[0] and "block 3: a full commit" in warns[1]
+
+
 def test_text_diff_lines_turns_replace_into_delete_then_insert() -> None:
     ops = cli.text_diff("a\nb\nc\n", "a\nB\nc\nd\n", "lines")
     assert [(o["op"], o["a0"], o["b0"], o["items"]) for o in ops] == [

@@ -185,6 +185,11 @@ def image_sizes(rdir: Path, spec: Round) -> dict[str, tuple[int, int]]:
     return sizes
 
 
+def plain(text: object) -> str:
+    """The text a reader sees: without tags, their attributes and entities."""
+    return html.unescape(re.sub(r"<[^>]*>", "", str(text or ""))).strip()
+
+
 def check_round(rdir: Path) -> tuple[list[str], list[str]]:
     """Return (errors, warnings) for a round folder."""
     errors: list[str] = []
@@ -287,13 +292,18 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
                 visual(f"{where} visual {i}", v, need=True)
                 if "file" in v:
                     errors.append(f"{where} visual {i}: 'visuals' takes 'img' or 'src', not a text file")
+        length = len(plain(b.get("question")))
+        if length > 400:
+            warns.append(
+                f"{where}: the question has {length} characters – cut it to 400, or move details to an info block"
+            )
+        texts = [b.get(k) for k in ("question", "why", "body")] + [o.get("desc") for o in opts]
+        if any(re.search(r"\b[0-9a-f]{40}\b", plain(t)) for t in texts):
+            warns.append(
+                f"{where}: a full commit ID in the text – write 7 characters, the full one belongs in 'commit'"
+            )
         # A section header («Proposals:», «Part 2») is a page with nothing to see or decide.
-        if (
-            kind == "info"
-            and not opts
-            and not b.keys() & {"visual", "visuals"}
-            and len(html.unescape(re.sub(r"<[^>]*>", "", str(b.get("body") or ""))).strip()) < 120  # shown text
-        ):
+        if kind == "info" and not opts and not b.keys() & {"visual", "visuals"} and len(plain(b.get("body"))) < 120:
             warns.append(f"{where}: info block with almost no content – drop it; say it in the next question")
     return errors, warns
 

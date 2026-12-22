@@ -224,6 +224,25 @@ def test_wide_pairs_use_the_window_and_pins_stay_on_their_picture(browser):
     page.close()
 
 
+def test_a_wide_picture_grows_beside_its_text_and_thin_strips_stack(browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    single = {"kind": "question", "title": "Desk", "device": "desktop", "visual": {"img": "250.svg"}}
+    strips = {
+        "kind": "compare",
+        "title": "Bar",
+        "device": "desktop",
+        "before": {"img": "40.svg"},
+        "after": {"img": "40.svg"},
+    }
+    load(page, [single, strips], {"250.svg": [390, 250], "40.svg": [390, 40]})
+    page.wait_for_function("document.querySelector('main img').complete")
+    text, picture = page.locator(".copy").first.bounding_box(), page.locator(".vis").first.bounding_box()
+    assert picture["width"] > 1000 and picture["x"] > text["x"] + text["width"]
+    before, after = (v.bounding_box() for v in page.locator("article").nth(1).locator(".vis").all())
+    assert before["width"] > 1300 and after["x"] == before["x"] and after["y"] > before["y"] + before["height"]
+    page.close()
+
+
 def test_a_question_flips_through_its_pictures_without_an_answer(browser):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     visuals = [

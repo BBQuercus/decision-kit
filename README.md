@@ -69,7 +69,7 @@ decide wait ~/.decision-kit/rounds/shop/2026-12-04-retry-logic
 
 For a set of visual options, use **View** to switch variants in place. Tap a mock to enlarge it. Its description and numbered marks follow the visible variant. A question can hold 2–4 pictures (`visuals`) with the same switch. Use **Pick an answer** to record your choice.
 
-For a before/after comparison, switch below the image on a phone. Swipe between blocks. On desktop, both images appear side by side; tablet and desktop pictures use the full window width. Open either picture to fit the whole image above the controls. Hover over it or hold a finger on it to hide its marks.
+For a before/after comparison, switch below the image on a phone. Swipe between blocks. On desktop, both images appear side by side, and thin strips one above the other. Tablet and desktop pictures use the full window width. Open either picture to fit the whole image above the controls. Hover over it or hold a finger on it to hide its marks.
 
 The desktop shortcut bar shows the active block. Press `?` for the available keys.
 
