@@ -54,6 +54,7 @@ decide ls --open               everything that waits, with numbers
 
 - One block is one decision or one thing to see. Put the most important block first.
 - Keep the feed short. Put section context in the next block’s `question`. `decide check` warns about an `info` block with no visual, no options and almost no text.
+- Write titles, questions and options for a reader who saw no code and no report: say what a user of the product notices. `decide check` warns about a file with a line number or a finding id there; show code in a `file` visual.
 - Every `pick` and `question` block has `recommend` (an option letter) and `why` (one sentence).
 - **Answers first.** Title, question, reason and options together have at most 120 words. Proof, cases and background go into `details`: they stand below the answers and open with a tap.
 - At most 5 options per block (keys A–E). Give options plain names («Dropdown», not «A – Dropdown»): the page adds the letter.

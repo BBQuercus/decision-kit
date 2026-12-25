@@ -141,6 +141,22 @@ def test_check_warns_about_a_last_sign_off_that_can_contradict_the_others(rounds
     assert not errors and len(warns) == 1 and "block 2: other blocks ask to ship already" in warns[0]
 
 
+def test_check_warns_about_codes_in_the_text_the_human_reads(rounds: Path) -> None:
+    rdir = rounds / "demo" / "tour"
+    texts = [
+        {"question": "Fix ui/map.tsx:210?"},
+        {"question": "Fix the map at 14:30?", "body": "map.tsx:210 " * 20},
+        {"title": "shop-1234"},
+        {"question": "Fix data/results.csv:42?"},
+        {"question": "Open https://example.sh:443/r at 14:30?"},
+    ]
+    blocks = [{"kind": "info", "title": f"Map {i}", "body": "y" * 120} | t for i, t in enumerate(texts)]
+    edit_spec(rdir, lambda s: s.update(blocks=blocks, project="shop", title="Round for shop-7"))
+    _, warns = cli.check_round(rdir)
+    found = ["round: shop-7 ", "block 1: ui/map.tsx:210 ", "block 3: shop-1234 ", "block 4: data/results.csv:42 "]
+    assert len(warns) == 4 and all(f in w for f, w in zip(found, warns, strict=True)), warns
+
+
 def test_text_diff_lines_turns_replace_into_delete_then_insert() -> None:
     ops = cli.text_diff("a\nb\nc\n", "a\nB\nc\nd\n", "lines")
     assert [(o["op"], o["a0"], o["b0"], o["items"]) for o in ops] == [

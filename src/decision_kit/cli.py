@@ -277,6 +277,16 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
     for title in sorted({t for t in titles if t and titles.count(t) > 1}):
         errors.append(f"several blocks are named «{title}»: answers belong to a title, so give each its own")
 
+    # The human reads titles, questions and options without the code or the report beside them.
+    files = r"[\w/.-]+\.[a-z]\w{0,7}:\d+"
+    finding = rf"\b{re.escape(str(spec.get('project')))}-\d+\b"  # «shop-12», an id from a report
+
+    def warn_codes(where: str, texts: list[str | None]) -> None:
+        read = re.sub(r"https?://\S+", "", " ".join(plain(t) for t in texts))  # an address with a port is no file
+        if codes := sorted(set(re.findall(f"{files}|{finding}", read))):
+            warns.append(f"{where}: {', '.join(codes[:4])} – say it in words, and show code in a text-file visual")
+
+    warn_codes("round", [spec.get("title")])
     for n, b in enumerate(spec.get("blocks", []), 1):
         where = f"block {n}"
         names = [o.get("name") for o in b.get("options", [])]
@@ -351,6 +361,8 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
             )
         ):
             warns.append(f"{where}: other blocks ask to ship already, so this one can contradict them – drop it")
+        read = [b.get(k) for k in ("title", "question", "why")] + [o.get(k) for o in opts for k in ("name", "desc")]
+        warn_codes(where, read)
         # A section header («Proposals:», «Part 2») is a page with nothing to see or decide.
         if kind == "info" and not opts and not b.keys() & {"visual", "visuals"} and len(plain(b.get("body"))) < 120:
             warns.append(f"{where}: info block with almost no content – drop it; say it in the next question")
