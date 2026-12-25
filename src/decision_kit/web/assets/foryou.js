@@ -10,13 +10,13 @@ const ForYou = (() => {
   const open = new Set(); // numbers whose detail or note field is open
   // What the server does not have yet, by number: { note, answer }. It survives a reload and a time without network.
   const DRAFTS = 'decide:for-you:drafts';
-  let drafts = {};
-  const read = () => { try { drafts = JSON.parse(localStorage.getItem(DRAFTS)) || {}; } catch {} };
+  let drafts = {}, stored = true;
+  const read = () => { try { if (stored) drafts = JSON.parse(localStorage.getItem(DRAFTS)) || {}; } catch {} };
   read();
   function keep(n, change) {
     read(); // another tab can have drafts of its own
     if (change) drafts[n] = { ...drafts[n], ...change }; else delete drafts[n];
-    try { localStorage.setItem(DRAFTS, JSON.stringify(drafts)); } catch {}
+    try { localStorage.setItem(DRAFTS, JSON.stringify(drafts)); } catch { stored = false; } // no storage: this tab keeps them
   }
   let lastVisit = '';
   try {
@@ -102,8 +102,11 @@ const ForYou = (() => {
 
   const post = (n, body, keepalive = false) => fetch(base + 'foryou/' + n, { method: 'POST', keepalive, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   async function deliver(n, keepalive) {
-    const { answer, timer } = waiting.get(n), note = drafts[n]?.note;
+    const { answer, timer } = waiting.get(n);
     clearTimeout(timer);
+    read();
+    if (drafts[n]?.answer !== answer) { waiting.delete(n); draw(); return; } // taken back or sent in another tab
+    const note = drafts[n].note;
     try {
       const r = await post(n, note === undefined ? { answer } : { answer, note }, keepalive);
       if (!r.ok && r.status !== 409) throw new Error(r.status);

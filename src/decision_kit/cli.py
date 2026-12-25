@@ -715,6 +715,7 @@ def read_at(rdir: Path, sent: dict[str, Any]) -> str | None:
 
 
 def mark_read(rdir: Path, sent: dict[str, Any]) -> None:
+    """Note that this agent has the Send. The caller holds the lock of the round."""
     seen = read_json(inside(rdir, ".read.json"))
     if seen.get("sent") != sent["at"]:
         seen = {"sent": sent["at"], "at": now(), "by": []}
@@ -781,7 +782,8 @@ def cmd_wait(a: argparse.Namespace) -> int:
         assert rdir
         # Only a Send of this version counts: not a marker from an older kit, not one for an older version.
         if (sent := sent_answer(rdir)) and sent.get("rev") == round_rev(rdir):
-            mark_read(rdir, sent)
+            with locked(rdir):  # several agents can wait for this page and read the Send at the same moment
+                mark_read(rdir, sent)
             return sent["answer"]
         why = closed_because(rdir)
         return f"no answer on the page – closed: {why}\n" if why else None

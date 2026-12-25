@@ -1615,7 +1615,7 @@ async function sendRound() {
 async function sync() {
   if (!R || document.hidden || !news.hidden) return;
   if (Object.keys({ ...queued.picks, ...queued.notes }).length) return save('picks', {});
-  const now = () => JSON.stringify([STATE.sent, STATE.steps, STATE.listening]), before = now();
+  const now = () => JSON.stringify([STATE.sent, STATE.steps, STATE.listening, STATE.thread]), before = now();
   const changes = await refresh().catch(() => false);
   if (review.open && changes) answersChanged();
   else if (review.open && now() !== before && STATE.sent?.current) renderReview();

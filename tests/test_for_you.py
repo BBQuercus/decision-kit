@@ -189,6 +189,28 @@ def test_updates_of_one_app_share_a_page_until_it_is_sent(kit: Path, decide, tmp
     assert (page / "round.json").read_text() == before and names("answer") == ["Shop: 1 update ready"]
 
 
+def test_an_open_receipt_links_the_agent_that_has_not_read_yet(
+    browser, kit: Path, decide, tmp_path, monkeypatch
+) -> None:
+    for chat in "123":
+        monkeypatch.setattr(cli, "THREAD", f"https://example.org/{chat}")
+        block = {"title": f"Update {chat}", "commit": "a" * 40, "question": "Ok?", "why": "Tested."}
+        (tmp_path / "block.json").write_text(json.dumps(block))
+        assert decide("put", "shop", tmp_path / "block.json")[0] == 0
+    (folder,) = (p.parent for p in kit.glob("shop/*/round.json"))
+    send(folder)
+    page = browser.new_page()
+    page.goto(cli.url_for(folder))
+    page.locator(".bar .review").click()
+    for chat, missing in ("12", "23"):
+        monkeypatch.setattr(cli, "THREAD", f"https://example.org/{chat}")
+        decide("wait", folder)
+        page.evaluate("dispatchEvent(new Event('focus'))")
+        link = page.get_by_role("link", name="Open the chat")
+        expect(link).to_have_attribute("href", f"https://example.org/{missing}", timeout=15000)
+    page.close()
+
+
 def test_a_send_during_put_stays_and_the_update_gets_a_new_page(kit: Path, decide, tmp_path: Path, monkeypatch) -> None:
     block = tmp_path / "block.json"
     block.write_text(json.dumps({"title": "Login", "commit": "a" * 40, "question": "Ok?", "why": "Tested."}))
@@ -240,7 +262,14 @@ def test_a_tap_and_a_note_in_the_list_survive_a_reload(browser, kit: Path, decid
     page.get_by_role("button", name="No", exact=True).click()
     page.reload()
     assert names("answer") == ["Update the packages?"]
+    other = page.context.new_page()  # a second tab takes over the open tap, and forgets it with the Undo of the first
+    other.goto(cli.BASE_URL)
+    other.get_by_role("button", name="Undo").wait_for()
+    page.get_by_role("button", name="Undo").click()
     monkeypatch.setattr(cli.Handler, "answer_entry", answer_entry)
+    other.get_by_role("button", name="No", exact=True).wait_for()
+    assert names("answer") == ["Update the packages?"]
+    page.get_by_role("button", name="No", exact=True).click()
     page.get_by_text("Nothing waits for you.").wait_for()
     assert decide("wait", 1)[1] == "1 Update the packages?: No\n  note: Only the small ones\n"
     page.close()
