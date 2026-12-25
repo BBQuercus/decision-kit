@@ -1,0 +1,175 @@
+"""The «For you» list, the shared sign-off page, and the pages that show both."""
+
+import json
+import sys
+import threading
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import expect, sync_playwright
+
+from decision_kit import cli
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_playwright() as pw:
+        with pw.chromium.launch() as chromium:
+            yield chromium
+
+
+@pytest.fixture
+def kit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """An empty rounds folder with a running server at cli.BASE_URL."""
+    monkeypatch.setattr(cli, "ROUNDS", tmp_path / "rounds")
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), cli.Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    monkeypatch.setattr(cli, "BASE_URL", f"http://127.0.0.1:{httpd.server_address[1]}/")
+    yield tmp_path / "rounds"
+    httpd.shutdown()
+
+
+@pytest.fixture
+def decide(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    """Run a command as an agent does; returns the exit code and what it printed."""
+
+    def run(*args: object) -> tuple[int, str]:
+        monkeypatch.setattr(sys, "argv", ["decide", *map(str, args)])
+        code = cli.main()
+        out = capsys.readouterr()
+        return code, out.out + out.err
+
+    return run
+
+
+def tap(n: int, **body: object) -> int:
+    """What the list sends when the human taps an answer, a box or «Undo»."""
+    url, headers = f"{cli.BASE_URL}foryou/{n}", {"Content-Type": "application/json"}
+    try:
+        return urllib.request.urlopen(urllib.request.Request(url, json.dumps(body).encode(), headers)).status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def make_round(folder: Path, title: str, questions: int = 1) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    options = [{"name": "Ship it"}, {"name": "Needs changes"}]
+    ask = {"kind": "question", "question": "Ok?", "recommend": "A", "why": "Tested.", "options": options}
+    spec = {"title": title, "project": folder.parent.name, "commit": "abc1234"}
+    (folder / "round.json").write_text(
+        json.dumps(spec | {"blocks": [ask | {"title": f"Q{i}"} for i in range(questions)]})
+    )
+    return folder
+
+
+def send(folder: Path) -> None:
+    """Tap Send on a page that shows the saved answers."""
+    url = f"{cli.BASE_URL}r/{folder.parent.name}/{folder.name}/"
+    state = json.load(urllib.request.urlopen(url + "state"))
+    headers = {"Content-Type": "application/json", "X-Decide": "2", "X-Round-Rev": state["rev"]}
+    body = json.dumps({"picks": state["picks"], "notes": state["notes"]}).encode()
+    urllib.request.urlopen(urllib.request.Request(url + "done", body, headers))
+
+
+def names(group: str) -> list[str]:
+    return [row["title"] for row in cli.for_you()[group]]
+
+
+def test_an_answer_in_the_list_goes_to_the_agent_that_asked(kit: Path, decide) -> None:
+    assert decide("add", "ask", "Update the packages?", "--recommend", "Yes") == (0, "1\n")
+    assert decide("add", "todo", "Charge the iPad", "--by", "2026-12-31") == (0, "2\n")
+    assert decide("wait", 1, "--timeout", "0.1")[0] == 3
+    assert tap(1, answer="Maybe") == 400
+    assert tap(1, answer="No", note="After the holidays") == 200
+    assert tap(2, answer="done") == 200
+    assert names("answer") == names("todo") == [] and names("done") == ["Charge the iPad", "Update the packages?"]
+
+    assert tap(1, answer=None) == 200  # Undo: the question waits again, with its number and the note
+    assert names("answer") == ["Update the packages?"]
+    assert tap(1, answer="No") == 200
+    assert decide("wait", 1) == (0, "1 Update the packages?: No\n  note: After the holidays\n")
+    assert decide("add", "others", "Quote from the shop") == (0, "3\n")  # a number is never used twice
+
+
+def test_the_list_follows_a_round_from_check_to_send_and_back(kit: Path, decide) -> None:
+    login = make_round(kit / "shop" / "login", "Login")
+    old = make_round(kit / "shop" / "old", "Old page")
+    assert decide("check", login)[0] == decide("check", old)[0] == 0
+    assert names("answer") == ["Old page", "Login"]  # the newest first
+    assert decide("close", old, "--why", "answered in the chat")[0] == 0
+    send(login)
+    assert names("answer") == [] and decide("wait", login) == (0, "1 Q0: –\n")
+
+    decide("progress", login, "Going live")
+    assert cli.for_you()["done"][0]["step"]["text"] == "Going live"
+    make_round(login, "Login, second version")
+    assert decide("check", login)[0] == 0
+    assert decide("ls", "--open")[1].splitlines()[1].startswith("   1  Login, second version")  # it kept its number
+
+
+def test_updates_of_one_app_share_a_page_until_it_is_sent(kit: Path, decide, tmp_path: Path) -> None:
+    def put(title: str, **fields: object) -> tuple[int, str]:
+        block = {"title": title, "commit": "a" * 40, "question": "Ok?", "why": "Tested.", **fields}
+        (tmp_path / "block.json").write_text(json.dumps(block))
+        return decide("put", "shop", tmp_path / "block.json", "--name", "Shop")
+
+    (tmp_path / "after.svg").write_text('<svg width="9" height="9"/>')
+    assert put("Faster search")[0] == 0
+    assert put("New login", visual={"img": "after.svg"})[0] == 0
+    (page,) = (p.parent for p in kit.glob("shop/*/round.json"))
+    spec = json.loads((page / "round.json").read_text())
+    assert spec["title"] == "Shop: 2 updates ready"
+    assert [b["title"] for b in spec["blocks"]] == ["New login", "Faster search"]  # what he sees comes first
+    assert (page / "new-login-after.svg").is_file()
+
+    assert put("Faster search", question="Ok now?")[0] == 0  # a new version of an update replaces the old one
+    before = (page / "round.json").read_text()
+    code, said = put("Broken", visual={"img": "missing.png"})
+    assert code == 1 and "file not found" in said and (page / "round.json").read_text() == before
+
+    send(page)
+    assert put("Export")[0] == 0  # the sent page stays as it is
+    assert (page / "round.json").read_text() == before and names("answer") == ["Shop: 1 update ready"]
+
+
+def test_the_list_on_a_phone_answers_after_a_moment_and_takes_a_wrong_tap_back(browser, kit: Path, decide) -> None:
+    decide("add", "ask", "Update the packages?", "--recommend", "Yes", "--detail", "Three are old.")
+    page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    page.set_default_timeout(15000)
+    page.goto(cli.BASE_URL)
+    page.get_by_role("button", name="No", exact=True).tap()
+    page.get_by_role("button", name="Undo").tap()
+    page.get_by_role("button", name="Update the packages?").tap()
+    expect(page.get_by_text("Three are old.")).to_be_visible()
+    page.get_by_role("button", name="Note").tap()
+    page.keyboard.type("Only the small ones")  # the tap put the cursor in the field
+    page.get_by_role("button", name="Yes ★").tap()
+    expect(page.get_by_text("Nothing waits for you.")).to_be_visible(timeout=15000)
+    assert decide("wait", 1)[1] == "1 Update the packages?: Yes\n  note: Only the small ones\n"
+    page.close()
+
+
+def test_a_mac_sends_a_sign_off_and_goes_on_to_the_next_page(browser, kit: Path, decide) -> None:
+    decide("check", make_round(kit / "shop" / "colours", "Colours", 1))
+    signoff = make_round(kit / "shop" / "sign-off", "Shop sign-off", 3)
+    decide("check", signoff)
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.set_default_timeout(15000)
+    page.goto(cli.BASE_URL)
+    page.get_by_role("link", name="Open the first: Shop sign-off").click()
+    page.locator("#list").get_by_text("Colours").wait_for()  # the list stays beside the page
+    page.get_by_role("button", name="Hold one back").click()
+    page.locator("#overview").get_by_role("button", name="Hold back").nth(1).click()
+    page.keyboard.type("Too slow")
+    assert page.locator("#ship").inner_text() == "Ship 2, hold 1 back"
+    page.locator("#ship").click()
+    page.get_by_text("You sent it").wait_for()
+    sent = decide("wait", signoff)[1].splitlines()
+    assert sent[1:3] == ["2 Q1: B – Needs changes", "  note: Too slow"] and "A – Ship it" in sent[0] + sent[3]
+    page.locator("#review").get_by_role("link", name="Next: Colours").click()
+    page.wait_for_url("**/r/shop/colours/")
+    page.close()

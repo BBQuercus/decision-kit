@@ -4,13 +4,16 @@ Your coding agent made three UI variants, a refactor, a new eval run and a READM
 
 `decide` gives the agent one page format for that. The agent builds a **round** – screenshots, HTML mocks, code diffs, data tables, plots, doc changes – with arrows on what changed and a recommendation per block. You go through it on your phone or desktop, pick A–E, add a note where you want and tap **Send**. The agent was waiting for that and goes on – no «I'm done» in chat.
 
+Everything that waits for you, from all your agents, is on one list: **For you**. It is the home page on the phone and stands beside the round on a wide screen. After Send, the page says whether the agent has read your answer, what it does now, and which round is next.
+
 Works with any agent that can run a shell: Claude Code, Codex, Cursor, Aider, your own. Python standard library only, no build step.
 
 <p>
+<img src="docs/for-you-phone.png" width="250" alt="The «For you» list on a phone: a question with Yes and No, a round, a task with a box to tick">
 <img src="docs/code-diff-phone.png" width="250" alt="A code diff block on a phone: unified diff with numbered arrows on changed lines">
 <img src="docs/markdown-redline-phone.png" width="250" alt="A README change on a phone: rendered Markdown with deleted and inserted words">
 </p>
-<img src="docs/table-diff-desktop.png" alt="An eval-results table on desktop: changed cells show the old value struck through, new rows green, removed rows red">
+<img src="docs/table-diff-desktop.png" alt="A round on desktop, with the list at the left: an eval-results table where changed cells show the old value struck through">
 
 ## What it shows
 
@@ -69,7 +72,7 @@ decide wait ~/.decision-kit/rounds/shop/2026-12-04-retry-logic
 
 For a set of visual options, use **View** to switch variants in place. Tap a mock to enlarge it. Its description and numbered marks follow the visible variant. A question can hold 2–4 pictures (`visuals`) with the same switch. Use **Pick an answer** to record your choice.
 
-For a before/after comparison, switch below the image on a phone. Swipe between blocks. On desktop, both images appear side by side, and thin strips one above the other. Tablet and desktop pictures use the full window width. Open either picture to fit the whole image above the controls. Hover over it or hold a finger on it to hide its marks.
+For a before/after comparison on a phone, swipe on the image or switch below it. On desktop, both images appear side by side, and thin strips one above the other. Tablet and desktop pictures use the full window width. Open either picture to fit the whole image above the controls. Hover over it or hold a finger on it to hide its marks.
 
 The desktop shortcut bar shows the active block. Press `?` for the available keys.
 
@@ -79,14 +82,27 @@ The desktop shortcut bar shows the active block. Press `?` for the available key
 | `↑` / `↓` | Move between blocks. The viewer stays open between image comparisons. |
 | `←` / `→` | Move between the variants of a block, or between Before and After. If both images are side by side, open that one. |
 | `N` | Jump to the next open decision. |
-| `A`–`E` | Pick an answer without moving. |
+| `A`–`E`, `⌫` | Pick an answer without moving, or clear it. |
+| `T` | Write a note. |
 | `M` / `Shift+M`, `H` | Step through marks forwards or backwards, or toggle their visibility. |
 | `G` | Find another round. Type a name, use the arrows and press Enter. |
+| `J` / `K`, `L` | Open the next or previous round of the list, or hide the list. |
 | `R`, `Esc` | Review picks or close the current panel. |
+| `⌘`/`Ctrl` + `Enter` | Check what goes out, then send it. |
 
 Switching rounds waits for your picks and notes to save. It never sends the round. Your browser remembers your place in each round.
 
-A round with «sign-off» in its title preselects the agent's recommendations. Tap «Confirm and send» to accept them.
+A round with «sign-off» in its title preselects the agent's recommendations. With three or more decisions it starts with one list: «Ship all», or hold one back. Several agents can put their updates on one such page with `decide put`, so you say yes once.
+
+Your answers belong to the title of a question and the name of an option. The agent can add, move or remove questions while you answer, and you can go on with another device: no answer moves to another question, and an old tab never replaces a newer answer.
+
+## Small things without a page
+
+```sh
+decide add ask "Update the packages?" --recommend Yes          # answered in the list, `decide wait <number>` returns it
+decide add todo "Charge the test phone" --by 2026-12-31        # a box to tick
+decide ls --open                                               # what waits, in the terminal
+```
 
 ## Look at rounds from your phone
 
@@ -105,6 +121,7 @@ There is no login. Anyone who reaches the server can see every round and pick fo
 | `DECIDE_HOME` | `~/.decision-kit` | rounds live in `$DECIDE_HOME/rounds/<project>/<date>-<slug>/` |
 | `DECIDE_PORT` | `8799` | port for `decide serve` |
 | `DECIDE_URL` | `http://localhost:$DECIDE_PORT/` | the base URL that `check` and `ls` print |
+| `DECIDE_THREAD` | – | the URL of the agent's chat; the page links to it when no agent listens |
 
 Rounds live outside your repos on purpose: screenshots and data in them never end up in a commit.
 
@@ -125,14 +142,9 @@ uv run pytest
 uv run ruff check && uv run ruff format --check && uv run vulture
 ```
 
-The optional viewer tests use Playwright with an in-memory round.
+The browser tests need Chromium once: `uv run playwright install chromium`.
 
-```sh
-uv run --with playwright playwright install chromium
-uv run --with playwright pytest tests/test_viewer.py
-```
-
-The page is one file, [`web/app.html`](src/decision_kit/web/app.html): no framework, no build.
+A round is one file, [`web/app.html`](src/decision_kit/web/app.html), and the list is [`web/assets/foryou.js`](src/decision_kit/web/assets/foryou.js): no framework, no build.
 
 ## License
 

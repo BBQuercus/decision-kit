@@ -1,6 +1,6 @@
 [project]
 name = "decision-kit"
-version = "0.1.0"
+version = "0.2.0"
 description = "Show a human a round of things to look at or decide – mocks, screenshots, diffs, tables, plots – and read back their picks. For any coding agent."
 readme = "README.md"
 license = "MIT"

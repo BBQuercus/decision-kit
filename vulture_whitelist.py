@@ -6,8 +6,9 @@ format  # Handler.log_message(format, *args): signature fixed by BaseHTTPRequest
 text, tag, auto, line  # Mark
 img, src, file, label  # Visual
 desc  # Option
-question, recommend, why, options, pr, risk, visuals  # Block
-blocks  # Round
+question, recommend, why, options, pr, risk, visuals, details  # Block
+blocks, minutes, urgent  # Round
+link, minutes, urgent, thread, closed  # inbox.Entry, read by the page or by key
 
 # BaseHTTPRequestHandler dispatches requests to these by name.
 do_GET, do_POST, log_message

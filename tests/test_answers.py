@@ -46,6 +46,7 @@ def write(folder: Path, titles: list[str]) -> None:
 
 def open_page(browser, folder: Path):
     page = browser.new_context().new_page()
+    page.set_default_timeout(15000)
     page.goto(cli.url_for(folder))
     page.wait_for_selector("article")
     return page
@@ -62,19 +63,18 @@ def test_an_old_open_page_cannot_overrule_an_answer_from_another_device(browser,
     desktop.locator("textarea").first.fill("login still loops")
     desktop.evaluate("flushNote(); saving")
 
-    phone.keyboard.press("r")
-    phone.get_by_role("button", name="Confirm and send").click()
+    phone.locator("#ship").click()
     phone.get_by_text("new answers from another device").wait_for()
-    assert phone.locator("#review .rnote").inner_text() == "login still loops"
+    assert phone.locator("#ship").inner_text() == "Ship 2, hold 1 back"
     assert not (rdir / "done.json").exists()
 
-    phone.get_by_role("button", name="Confirm and send").click()
-    phone.locator("#review .reply", has_text="Sent ✓").wait_for()
+    phone.locator("#ship").click()
+    phone.locator("#review", has_text="Sent ✓").wait_for()
     assert saved(rdir, "picks") == {"1": "B", "2": "A", "3": "A"}
     assert "1 Login: B – Needs changes\n  note: login still loops\n2 Export: A" in saved(rdir, "done")["answer"]
     assert cli.cmd_wait(SimpleNamespace(dir=rdir, timeout=1)) == 0
     phone.evaluate("sync()")
-    phone.get_by_text("the agent has read it").wait_for()
+    phone.get_by_text("The agent has read it").wait_for()
 
 
 def test_a_note_survives_a_change_of_the_round_and_a_reload(browser, rdir: Path) -> None:
@@ -91,9 +91,10 @@ def test_a_note_survives_a_change_of_the_round_and_a_reload(browser, rdir: Path)
     page.wait_for_selector("text=New first")
     page.evaluate("saving")
     assert (saved(rdir, "picks"), saved(rdir, "notes")) == ({"2": "B"}, {"2": "a long dictated note"})
-    page.keyboard.press("r")
-    page.get_by_role("button", name="Confirm and send").click()
-    page.locator("#review .reply", has_text="Sent ✓").wait_for()
+    page.keyboard.press("Control+Enter")
+    page.get_by_text("Your note still goes with your answer").wait_for()
+    page.keyboard.press("Control+Enter")
+    page.locator("#review", has_text="Sent ✓").wait_for()
     answer = saved(rdir, "done")["answer"]
     assert "1 New first: A" in answer and "2 Login: B – Needs changes\n  note: a long dictated note" in answer
     assert "(removed block) Search: –\n  note: note on a removed block" in answer
@@ -107,3 +108,26 @@ def test_an_answer_given_offline_is_saved_when_the_network_returns(browser, rdir
     page.context.set_offline(False)
     page.get_by_text("saved ✓").wait_for()
     assert saved(rdir, "picks") == {"1": "B"}
+
+
+def test_the_keyboard_answers_and_sends_and_never_deletes_by_accident(browser, rdir: Path) -> None:
+    page = open_page(browser, rdir)
+    page.keyboard.press("b")
+    page.keyboard.press("b")  # the same letter twice keeps the answer
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("b")
+    page.keyboard.press("Backspace")
+    page.keyboard.press("t")
+    page.keyboard.type("bigger")  # letters in the note are not answers
+    page.keyboard.press("Control+Enter")
+    page.get_by_text("Before you send").wait_for()
+    assert not (rdir / "done.json").exists()  # the first time shows what goes out
+    page.keyboard.press("Control+Enter")
+    page.get_by_text("Sent ✓").first.wait_for()
+    assert saved(rdir, "done")["answer"].splitlines() == [
+        "1 Login: B – Needs changes",
+        "2 Export: A – Ship it (★ recommended)",
+        "  note: bigger",
+        "3 Search: A – Ship it (★ recommended)",
+    ]
+    page.close()

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>For you</title>
+<link rel="manifest" href="assets/manifest.webmanifest"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="icon" href="assets/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Decide"><meta name="theme-color" content="#111113">
+<!-- The home page of the kit. On a wide screen the list stands at the left, where it also stands beside every round. -->
+<link rel="stylesheet" href="assets/foryou.css">
+<style>
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+#list { max-width: 640px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top)) 0 calc(32px + env(safe-area-inset-bottom)); }
+#first { display: none; }
+@media (min-width: 1280px) {
+  #list { position: fixed; inset: 0 auto 0 0; width: 320px; overflow: auto; border-right: 1px solid var(--line); }
+  #first { display: grid; place-content: center; justify-items: center; gap: 14px; min-height: 100vh; margin-left: 320px; color: var(--muted); }
+  #first a { display: flex; align-items: center; min-height: 48px; padding: 0 20px; border-radius: 12px; background: var(--ink); color: var(--bg); font-weight: 650; text-decoration: none; }
+}
+</style></head>
+<body><div id="list"></div><main id="first"></main>
+<script src="assets/foryou.js"></script>
+<script>
+const first = document.getElementById('first');
+ForYou.mount(document.getElementById('list')).then(async () => {
+  const round = await ForYou.next('');
+  if (!round) { first.textContent = 'No page waits for you.'; return; }
+  const link = document.createElement('a');
+  link.href = round.url; link.textContent = 'Open the first: ' + round.title;
+  first.append(link, 'or press Enter');
+  addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === document.body) link.click(); });
+}).catch(() => { document.getElementById('list').textContent = 'The list did not load. Is the server running?'; });
+</script></body></html>
