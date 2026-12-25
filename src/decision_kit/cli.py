@@ -1325,6 +1325,8 @@ class Handler(BaseHTTPRequestHandler):
             if not entry or entry["kind"] == "round" or not isinstance(body, dict):
                 return self.send(404, b"not found", "text/plain")
             answer, note = body.get("answer"), body.get("note", entry.get("note", ""))
+            if answer and "closed" in entry and (answer, note) == (entry.get("answer"), entry.get("note", "")):
+                return self.send(200, b"saved", "text/plain")  # the same tap again: the page closed before it knew
             # An old view: it answers what has an answer, or takes back what an agent has read or he has changed since.
             if "closed" in entry if answer else "read" in entry or body.get("closed") != entry.get("closed"):
                 return self.send(HTTPStatus.CONFLICT, b"this line changed meanwhile", "text/plain")

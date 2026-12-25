@@ -275,6 +275,55 @@ def test_a_tap_and_a_note_in_the_list_survive_a_reload(browser, kit: Path, decid
     page.close()
 
 
+def test_only_the_newest_tap_goes_out_and_an_undo_counts_in_every_tab(browser, kit: Path, decide) -> None:
+    decide("add", "ask", "Update the packages?")
+    folder = make_round(kit / "shop" / "2026-01-01-search", "Search")
+    first = browser.new_context(viewport={"width": 1440, "height": 850}).new_page()
+    first.clock.install()  # the test moves the time
+    first.goto(cli.BASE_URL)
+
+    def button(page, name: str):
+        return page.get_by_role("button", name=name, exact=True)
+
+    button(first, "Yes").click()
+    first.clock.fast_forward(2500)
+    second = first.context.new_page()
+    second.goto(cli.BASE_URL)
+    button(second, "Undo").click()
+    button(second, "Yes").click()
+    first.clock.fast_forward(1500)  # the time of the first tap is over, not the time of the second
+    button(first, "Yes").wait_for()
+    assert names("answer") == ["Update the packages?"]
+    button(second, "Undo").click()
+
+    button(first, "Yes").click()
+    second.evaluate("localStorage.setItem('decide:list', 'off')")
+    second.goto(cli.url_for(folder))
+    second.locator("article").first.wait_for()
+    button(first, "Undo").click()
+    second.keyboard.press("l")  # the list opens after the Undo
+    button(second, "Yes").wait_for()
+    first.context.close()
+    assert names("answer") == ["Update the packages?"]
+
+
+def test_a_tap_goes_out_once_when_the_human_goes_on_at_once(browser, kit: Path, decide) -> None:
+    decide("add", "ask", "Update the packages?")
+    assert decide("check", make_round(kit / "shop" / "2026-01-01-search", "Search"))[0] == 0
+    page = browser.new_context(viewport={"width": 1440, "height": 850}).new_page()
+    said = []
+    page.on("dialog", lambda d: (said.append(d.message), d.accept()))
+    page.goto(cli.BASE_URL)
+    page.get_by_role("button", name="Note").click()
+    page.keyboard.type("Only the small ones")
+    page.get_by_role("button", name="Yes", exact=True).click()
+    page.get_by_role("link", name="Search 1 question").click()
+    page.locator("article").first.wait_for()
+    page.wait_for_function("localStorage.getItem('decide:for-you:drafts') === '{}'")
+    assert decide("wait", 1)[1] == "1 Update the packages?: Yes\n  note: Only the small ones\n" and not said
+    page.context.close()
+
+
 @pytest.mark.parametrize(
     "change",
     [

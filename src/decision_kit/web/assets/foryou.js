@@ -6,9 +6,9 @@ const ForYou = (() => {
   const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
   const UNDO = 4000; // an answer in the list goes out after this time, so a wrong tap can be taken back
   let root, base = '', current = '', data = null, drawn = '';
-  const waiting = new Map(); // number -> { answer, timer }: tapped, not sent yet
+  const waiting = new Map(); // number -> { answer, at, timer }: tapped, not sent yet
   const open = new Set(); // numbers whose detail or note field is open
-  // What the server does not have yet, by number: { note, answer }. It survives a reload and a time without network.
+  // What the server does not have yet, by number: { note, answer, at }. It survives a reload and a time without network.
   const DRAFTS = 'decide:for-you:drafts';
   let drafts = {}, stored = true;
   const read = () => { try { if (stored) drafts = JSON.parse(localStorage.getItem(DRAFTS)) || {}; } catch {} };
@@ -102,24 +102,32 @@ const ForYou = (() => {
 
   const post = (n, body, keepalive = false) => fetch(base + 'foryou/' + n, { method: 'POST', keepalive, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   async function deliver(n, keepalive) {
-    const { answer, timer } = waiting.get(n);
-    clearTimeout(timer);
+    const tap = waiting.get(n), { answer } = tap;
+    clearTimeout(tap.timer);
     read();
-    if (drafts[n]?.answer !== answer) { waiting.delete(n); draw(); return; } // taken back or sent in another tab
+    if (drafts[n]?.at !== tap.at) { waiting.delete(n); draw(); return; } // another tab took it back, sent it, or sends it later
     const note = drafts[n].note;
     try {
       const r = await post(n, note === undefined ? { answer } : { answer, note }, keepalive);
       if (!r.ok && r.status !== 409) throw new Error(r.status);
       if (!r.ok && note) alert('Question ' + n + ' was closed meanwhile. Your note was not sent:\n\n' + note);
       waiting.delete(n); open.delete(n); open.delete('note' + n); keep(n, null);
-    } catch { waiting.set(n, { answer, timer: setTimeout(() => deliver(n), UNDO) }); return; } // offline: try again
+    } catch { waiting.set(n, { ...tap, timer: setTimeout(() => deliver(n), UNDO) }); return; } // offline: try again
     await load().catch(() => {});
   }
-  function answer(n, value) {
+  function answer(n, value, wait = UNDO) {
     if (value === 'note' && !drafts[n]?.note?.trim()) return;
-    keep(n, { answer: value });
-    waiting.set(n, { answer: value, timer: setTimeout(() => deliver(n), UNDO) });
+    const at = Date.now(); // names this tap: only the tab with the newest one sends
+    keep(n, { answer: value, at });
+    waiting.set(n, { answer: value, at, timer: setTimeout(() => deliver(n), wait) });
     draw();
+  }
+  // The taps of an earlier page. That page sent them when it closed, if it could: then the line is gone from the list,
+  // and the server gets the same answer once more.
+  function resume() {
+    read();
+    const lines = data && [...data.answer, ...data.todo, ...data.others].map(r => r.n);
+    for (const [n, draft] of Object.entries(drafts)) if (draft.answer) answer(+n, draft.answer, !lines || lines.includes(+n) ? UNDO : 0);
   }
   addEventListener('pagehide', () => waiting.forEach((_, n) => deliver(n, true)));
   // A new list replaces the note field, and that would stop a dictation. So it waits for a minute without typing.
@@ -132,15 +140,14 @@ const ForYou = (() => {
     mount(element, options = {}) {
       root = element; base = options.base || ''; current = options.current || '';
       root.classList.add('fy');
-      for (const [n, draft] of Object.entries(drafts)) {
-        if (draft.answer) answer(+n, draft.answer); else if (draft.note) open.add('note' + n);
-      }
-      return load();
+      read(); // the list can open long after the page
+      for (const n in drafts) if (drafts[n].note && !drafts[n].answer) open.add('note' + n);
+      return load().finally(resume);
     },
     answer,
     option: (n, i) => answer(n, [...data.answer].find(r => r.n === n).options[i]),
     type(n, note) { typed = Date.now(); keep(n, { note }); },
-    undo(n) { clearTimeout(waiting.get(n)?.timer); waiting.delete(n); keep(n, { answer: undefined }); draw(); },
+    undo(n) { clearTimeout(waiting.get(n)?.timer); waiting.delete(n); keep(n, { answer: undefined, at: undefined }); draw(); },
     reopen: n => post(n, { answer: null, closed: data.done.find(r => r.n === n)?.closed }).then(load),
     toggle(n) { if (open.has(n)) open.delete(n); else open.add(n); draw(); },
     note(n) { typed = Date.now(); open.add('note' + n); draw(); document.getElementById('note-' + n)?.focus(); }, // in the tap, so the phone opens its keyboard
