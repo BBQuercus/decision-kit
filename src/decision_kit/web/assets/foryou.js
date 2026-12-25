@@ -6,8 +6,16 @@ const ForYou = (() => {
   const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
   const UNDO = 4000; // an answer in the list goes out after this time, so a wrong tap can be taken back
   let root, base = '', current = '', data = null, drawn = '';
-  const waiting = new Map(); // number -> { answer, note, timer }: tapped, not sent yet
+  const waiting = new Map(); // number -> { answer, timer }: tapped, not sent yet
   const open = new Set(); // numbers whose detail or note field is open
+  // What the server does not have yet, by number: { note, answer }. It survives a reload and a time without network.
+  const DRAFTS = 'decide:for-you:drafts';
+  let drafts = {};
+  try { drafts = JSON.parse(localStorage.getItem(DRAFTS)) || {}; } catch {}
+  function keep(n, change) {
+    if (change) drafts[n] = { ...drafts[n], ...change }; else delete drafts[n];
+    try { localStorage.setItem(DRAFTS, JSON.stringify(drafts)); } catch {}
+  }
   let lastVisit = '';
   try {
     lastVisit = localStorage.getItem('decide:for-you') || '';
@@ -58,7 +66,7 @@ const ForYou = (() => {
       '<button class="b' + (o === r.recommend ? ' rec' : '') + '" onclick="ForYou.option(' + n + ',' + i + ')">' + esc(o) + (o === r.recommend ? ' ★' : '') + '</button>').join('') +
       '<button class="b" onclick="ForYou.note(' + n + ')">Note</button></div>';
     else if (isOpen && r.kind === 'todo') html += '<div class="yn"><button class="b" onclick="ForYou.note(' + n + ')">Note</button></div>';
-    if (open.has('note' + n)) html += '<div class="say"><textarea id="note-' + n + '" aria-label="Note for ' + n + '" placeholder="Note for the agent"></textarea>' +
+    if (open.has('note' + n)) html += '<div class="say"><textarea id="note-' + n + '" aria-label="Note for ' + n + '" placeholder="Note for the agent" oninput="ForYou.type(' + n + ', this.value)"></textarea>' +
       '<button class="b main" onclick="ForYou.answer(' + n + ',\'note\')">Send the note</button></div>';
     return html + '</div>';
   }
@@ -84,32 +92,34 @@ const ForYou = (() => {
       '<div class="folds">' + fold('Waiting for others', others, line, 'others') + fold('Done today', done, finished, 'done') +
       '<a class="all" href="' + esc(base) + 'all">All pages</a></div>';
     if (html === drawn) return;
-    // Keep what he types while the list changes around it.
-    const field = document.activeElement?.closest?.('.fy textarea'), typed = [...root.querySelectorAll('textarea')].map(t => [t.id, t.value]);
+    const field = document.activeElement?.closest?.('.fy textarea');
     root.innerHTML = drawn = html;
-    typed.forEach(([id, value]) => { const t = document.getElementById(id); if (t) t.value = value; });
+    root.querySelectorAll('textarea').forEach(t => { t.value = drafts[t.id.slice(5)]?.note || ''; });
     if (field) document.getElementById(field.id)?.focus({ preventScroll: true });
   }
 
   const post = (n, body, keepalive = false) => fetch(base + 'foryou/' + n, { method: 'POST', keepalive, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   async function deliver(n, keepalive) {
-    const { answer, note, timer } = waiting.get(n);
+    const { answer, timer } = waiting.get(n), note = drafts[n]?.note;
     clearTimeout(timer);
     try {
       const r = await post(n, note === undefined ? { answer } : { answer, note }, keepalive);
-      if (!r.ok) throw new Error(r.status);
-      waiting.delete(n); open.delete(n); open.delete('note' + n);
-    } catch { waiting.set(n, { answer, note, timer: setTimeout(() => deliver(n), UNDO) }); return; } // offline: try again
+      if (!r.ok && r.status !== 409) throw new Error(r.status);
+      if (!r.ok && note) alert('Question ' + n + ' was closed meanwhile. Your note was not sent:\n\n' + note);
+      waiting.delete(n); open.delete(n); open.delete('note' + n); keep(n, null);
+    } catch { waiting.set(n, { answer, timer: setTimeout(() => deliver(n), UNDO) }); return; } // offline: try again
     await load().catch(() => {});
   }
   function answer(n, value) {
-    const note = document.getElementById('note-' + n)?.value;
-    if (value === 'note' && !note?.trim()) return;
-    waiting.set(n, { answer: value, note, timer: setTimeout(() => deliver(n), UNDO) });
+    if (value === 'note' && !drafts[n]?.note?.trim()) return;
+    keep(n, { answer: value });
+    waiting.set(n, { answer: value, timer: setTimeout(() => deliver(n), UNDO) });
     draw();
   }
   addEventListener('pagehide', () => waiting.forEach((_, n) => deliver(n, true)));
-  const refresh = () => { if (!document.hidden && root) load().catch(() => {}); };
+  // A new list replaces the note field, and that would stop a dictation. So it waits for a minute without typing.
+  let typed = 0;
+  const refresh = () => { if (!document.hidden && root && Date.now() - typed > 60000) load().catch(() => {}); };
   for (const event of ['visibilitychange', 'focus', 'online', 'pageshow']) addEventListener(event, refresh);
   setInterval(refresh, 15000);
 
@@ -117,14 +127,18 @@ const ForYou = (() => {
     mount(element, options = {}) {
       root = element; base = options.base || ''; current = options.current || '';
       root.classList.add('fy');
+      for (const [n, draft] of Object.entries(drafts)) {
+        if (draft.answer) answer(+n, draft.answer); else if (draft.note) open.add('note' + n);
+      }
       return load();
     },
     answer,
     option: (n, i) => answer(n, [...data.answer].find(r => r.n === n).options[i]),
-    undo(n) { clearTimeout(waiting.get(n)?.timer); waiting.delete(n); draw(); },
+    type(n, note) { typed = Date.now(); keep(n, { note }); },
+    undo(n) { clearTimeout(waiting.get(n)?.timer); waiting.delete(n); keep(n, { answer: undefined }); draw(); },
     reopen: n => post(n, { answer: null }).then(load),
     toggle(n) { if (open.has(n)) open.delete(n); else open.add(n); draw(); },
-    note(n) { open.add('note' + n); draw(); document.getElementById('note-' + n)?.focus(); }, // in the tap, so the phone opens its keyboard
+    note(n) { typed = Date.now(); open.add('note' + n); draw(); document.getElementById('note-' + n)?.focus(); }, // in the tap, so the phone opens its keyboard
     fold(key, isOpen) { if (isOpen) open.add(key); else open.delete(key); },
     // The open rounds in the order of the list. `next` starts after `path` and wraps.
     async rounds(options) { if (options) base = options.base; return (data && root ? data : await load()).answer.filter(r => r.kind === 'round'); },

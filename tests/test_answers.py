@@ -131,3 +131,50 @@ def test_the_keyboard_answers_and_sends_and_never_deletes_by_accident(browser, r
         "3 Search: A – Ship it (★ recommended)",
     ]
     page.close()
+
+
+def test_send_waits_for_a_second_tap_if_the_last_save_found_another_answer(browser, rdir: Path) -> None:
+    phone, mac = open_page(browser, rdir), open_page(browser, rdir)
+    mac.keyboard.press("a")
+    mac.evaluate("saving")
+    held = []
+    phone.route("**/picks", lambda route: held.append(route))
+    phone.keyboard.press("b")  # the save of this pick is still on its way when he sends
+    phone.evaluate("showReview()")
+    phone.locator("#review .foot button").click()
+    phone.wait_for_timeout(200)
+    held[0].continue_()
+    phone.get_by_text("new answers from another device").wait_for()
+    assert not (rdir / "done.json").exists()
+    phone.close(), mac.close()
+
+
+def test_a_note_typed_here_survives_that_another_device_cleared_it(browser, rdir: Path) -> None:
+    phone = open_page(browser, rdir)
+    phone.evaluate("noteText[1] = 'First'; save('notes', { 1: 'First' })")
+    mac = open_page(browser, rdir)
+    phone.evaluate("setNote(1, ''); flushNote(); saving")
+    mac.locator("textarea").first.fill("First, and bigger")
+    mac.evaluate("flushNote(); saving")
+    mac.wait_for_function("saved.textContent.startsWith('saved')")
+    assert saved(rdir, "notes") == {"1": "First, and bigger"}
+    phone.close(), mac.close()
+
+
+def test_an_offline_pick_follows_its_option_when_the_agent_changes_the_order(browser, rdir: Path) -> None:
+    page = open_page(browser, rdir)
+    page.keyboard.press("a")
+    page.evaluate("saving")
+    page.route("**/picks", lambda route: route.abort())
+    page.keyboard.press("b")
+    page.evaluate("saving")
+    spec = json.loads((rdir / "round.json").read_text())
+    for block in spec["blocks"]:
+        block["options"].reverse()
+    (rdir / "round.json").write_text(json.dumps(spec))
+    assert cli.cmd_check(SimpleNamespace(dir=rdir)) == 0
+    page.unroute("**/picks")
+    page.reload()
+    page.wait_for_function("saved.textContent.startsWith('saved')")
+    assert saved(rdir, ".answers")["1"]["option"] == "Needs changes"
+    page.close()

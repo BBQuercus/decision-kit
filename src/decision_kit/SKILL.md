@@ -7,7 +7,7 @@ description: Show the human a round of things to look at or decide – UI mocks,
 
 A **round** is one page with numbered **blocks**. Each block shows one thing to look at or one decision. The human picks an option per block (A–E), can write a note per block, and taps **Send** when done. `decide wait` returns at that moment with the picks and notes.
 
-The home page of the kit is **«For you»**: one list of everything that waits for the human, from all agents. A checked round is on it until Send. Each line has a number that never changes, so you can say «7» in chat.
+The home page of the kit is **«For you»**: one list of everything that waits for the human, from all agents. A round is on it from `decide check` (or `decide wait`) until Send. Each line has a number that never changes, so you can say «7» in chat.
 
 Use a round when the human must see something to decide: a UI change, a refactor, eval results, a plot, a README rewrite. For a small text-only question or a task by hand, use `decide add` (below) or ask in chat.
 

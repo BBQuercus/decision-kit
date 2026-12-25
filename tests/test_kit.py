@@ -50,6 +50,7 @@ def test_risk_label_must_be_explicit(rounds: Path) -> None:
         (lambda s: s["blocks"][0].update(before={"img": "loss.svg"}), "both be text files"),
         (lambda s: s["blocks"][0].update(before={"file": "../../x.py"}), "not found in the round folder"),
         (lambda s: s["blocks"][2]["visual"].update(file="slow_query.sql"), "one of img/src/file"),
+        (lambda s: s["blocks"][0]["options"][0].pop("name"), "option A: needs 'name'"),
     ],
 )
 def test_check_catches_bad_text_visuals(rounds: Path, change, error: str) -> None:
@@ -118,6 +119,8 @@ def test_check_compares_the_two_pictures_of_a_pair(rounds: Path) -> None:
     rdir = rounds / "demo" / "tour"
     for name, square in (("old", 0), ("same", 0), ("spot", 6), ("half", 140)):
         png(rdir / f"{name}.png", square)
+    with (rdir / "same.png").open("ab") as f:
+        f.write(b"other bytes, same picture")
     mark = [{"x": 1, "y": 1, "text": "White square"}]
     blocks = [
         {"kind": "compare", "title": name, "before": {"img": "old.png"}, "after": {"img": f"{name}.png", "marks": mark}}

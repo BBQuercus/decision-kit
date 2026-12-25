@@ -6,8 +6,10 @@ import threading
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
@@ -91,7 +93,9 @@ def test_an_answer_in_the_list_goes_to_the_agent_that_asked(kit: Path, decide) -
     assert tap(1, answer=None) == 200  # Undo: the question waits again, with its number and the note
     assert names("answer") == ["Update the packages?"]
     assert tap(1, answer="No") == 200
+    assert tap(1, answer="Yes") == 409  # another device, which still shows the question
     assert decide("wait", 1) == (0, "1 Update the packages?: No\n  note: After the holidays\n")
+    assert tap(1, answer=None) == 409  # an agent acts on it now
     assert decide("add", "others", "Quote from the shop") == (0, "3\n")  # a number is never used twice
 
 
@@ -102,13 +106,28 @@ def test_the_list_follows_a_round_from_check_to_send_and_back(kit: Path, decide)
     assert names("answer") == ["Old page", "Login"]  # the newest first
     assert decide("close", old, "--why", "answered in the chat")[0] == 0
     send(login)
-    assert names("answer") == [] and decide("wait", login) == (0, "1 Q0: –\n")
+    assert names("answer") == [] and decide("wait", login) == decide("wait", 1) == (0, "1 Q0: –\n")
 
     decide("progress", login, "Going live")
     assert cli.for_you()["done"][0]["step"]["text"] == "Going live"
     make_round(login, "Login, second version")
     assert decide("check", login)[0] == 0
     assert decide("ls", "--open")[1].splitlines()[1].startswith("   1  Login, second version")  # it kept its number
+
+
+def test_agents_that_write_at_the_same_moment_lose_nothing(kit: Path) -> None:
+    page = make_round(kit / "shop" / "login", "Login")
+
+    def work(i: int) -> None:
+        cli.list_round(page)
+        cli.cmd_progress(SimpleNamespace(dir=str(page), text=f"Step {i}", done=True))
+        with cli.locked(cli.inbox_dir()):
+            cli.inbox.add(cli.inbox_dir(), "todo", cli.now(), title=f"Task {i}")
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(work, range(8)))
+    assert names("answer") == ["Login"] and len(names("todo")) == 8
+    assert len(cli.read_json(page / ".progress.json")["steps"]) == 8
 
 
 def test_updates_of_one_app_share_a_page_until_it_is_sent(kit: Path, decide, tmp_path: Path) -> None:
@@ -121,19 +140,40 @@ def test_updates_of_one_app_share_a_page_until_it_is_sent(kit: Path, decide, tmp
     assert put("Faster search")[0] == 0
     assert put("New login", visual={"img": "after.svg"})[0] == 0
     (page,) = (p.parent for p in kit.glob("shop/*/round.json"))
+    (picture,) = page.glob("*-after.svg")
     spec = json.loads((page / "round.json").read_text())
     assert spec["title"] == "Shop: 2 updates ready"
     assert [b["title"] for b in spec["blocks"]] == ["New login", "Faster search"]  # what he sees comes first
-    assert (page / "new-login-after.svg").is_file()
 
     assert put("Faster search", question="Ok now?")[0] == 0  # a new version of an update replaces the old one
     before = (page / "round.json").read_text()
-    code, said = put("Broken", visual={"img": "missing.png"})
-    assert code == 1 and "file not found" in said and (page / "round.json").read_text() == before
+    (tmp_path / "after.svg").write_text('<svg width="5" height="5"/>')
+    code, said = put("New login", visual={"img": "after.svg"}, recommend="E")
+    assert code == 1 and "not one of the option letters" in said
+    assert (page / "round.json").read_text() == before and 'width="9"' in picture.read_text()  # nothing changed
 
     send(page)
     assert put("Export")[0] == 0  # the sent page stays as it is
     assert (page / "round.json").read_text() == before and names("answer") == ["Shop: 1 update ready"]
+
+
+def test_a_send_during_put_stays_and_the_update_gets_a_new_page(kit: Path, decide, tmp_path: Path, monkeypatch) -> None:
+    block = tmp_path / "block.json"
+    block.write_text(json.dumps({"title": "Login", "commit": "a" * 40, "question": "Ok?", "why": "Tested."}))
+    assert decide("put", "shop", block)[0] == 0
+    (first,) = (p.parent for p in kit.glob("shop/*/round.json"))
+    print_check = cli.print_check
+
+    def check_while_he_sends(copy: Path) -> bool:
+        if not cli.sent_answer(first):
+            send(first)
+        return print_check(copy)
+
+    monkeypatch.setattr(cli, "print_check", check_while_he_sends)
+    block.write_text(block.read_text().replace("Login", "Export"))
+    assert decide("put", "shop", block)[0] == 0
+    assert decide("wait", first) == (0, "1 Login: A – Ship it (★ recommended) @ aaaaaaa\n")
+    assert [p.parent.name[-1] for p in sorted(kit.glob("shop/*/round.json"))] == ["f", "2"]
 
 
 def test_the_list_on_a_phone_answers_after_a_moment_and_takes_a_wrong_tap_back(browser, kit: Path, decide) -> None:
@@ -150,6 +190,42 @@ def test_the_list_on_a_phone_answers_after_a_moment_and_takes_a_wrong_tap_back(b
     page.get_by_role("button", name="Yes ★").tap()
     expect(page.get_by_text("Nothing waits for you.")).to_be_visible(timeout=15000)
     assert decide("wait", 1)[1] == "1 Update the packages?: Yes\n  note: Only the small ones\n"
+    page.close()
+
+
+def test_a_tap_and_a_note_in_the_list_survive_a_reload(browser, kit: Path, decide, monkeypatch) -> None:
+    decide("add", "ask", "Update the packages?")
+    page = browser.new_context().new_page()
+    page.set_default_timeout(15000)
+    page.goto(cli.BASE_URL)
+    answer_entry = cli.Handler.answer_entry
+    monkeypatch.setattr(cli.Handler, "answer_entry", lambda self, n: self.send(503, b"down", "text/plain"))
+    page.get_by_role("button", name="Note").click()
+    page.keyboard.type("Only the small ones")
+    page.get_by_role("button", name="No", exact=True).click()
+    page.get_by_role("button", name="Undo").click()
+    assert page.locator("textarea").input_value() == "Only the small ones"
+    page.get_by_role("button", name="No", exact=True).click()
+    page.reload()
+    assert names("answer") == ["Update the packages?"]
+    monkeypatch.setattr(cli.Handler, "answer_entry", answer_entry)
+    page.get_by_text("Nothing waits for you.").wait_for()
+    assert decide("wait", 1)[1] == "1 Update the packages?: No\n  note: Only the small ones\n"
+    page.close()
+
+
+def test_ship_all_stands_only_where_every_line_suggests_the_first_answer(browser, kit: Path, decide) -> None:
+    signoff = make_round(kit / "shop" / "sign-off", "Shop sign-off", 3)
+    spec = json.loads((signoff / "round.json").read_text())
+    del spec["blocks"][1]["recommend"]
+    spec["blocks"][1]["kind"] = "info"
+    spec["blocks"][1]["body"] = "x" * 200
+    (signoff / "round.json").write_text(json.dumps(spec))
+    assert decide("check", signoff)[0] == 0
+    page = browser.new_page()
+    page.goto(cli.url_for(signoff))
+    page.locator("#overview").get_by_role("button", name="Check and send").wait_for()
+    assert not page.locator("#ship").count()
     page.close()
 
 

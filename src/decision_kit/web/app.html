@@ -557,7 +557,9 @@ function showList(toggle = false) {
 wide.onchange = () => { if (R) showList(); };
 
 // A sign-off round with several updates starts with one list: what he will see, and what he will not. One tap ships all.
+// «Ship» and «Hold back» are words for A and B, so they stand there only if A is the suggestion on every line.
 const hasPicture = b => visuals(b).some(v => v.img || v.src);
+const allShip = all => all.every(i => STATE.suggested?.[i + 1] === 'A');
 function overview() {
   const all = R.blocks.map((b, i) => i).filter(decides);
   if (!STATE.signoff || all.length < 3) return '';
@@ -567,18 +569,18 @@ function overview() {
     return '<a class="line" href="#' + (i + 1) + '" onclick="go(' + i + ');return false" data-line="' + i + '"><b class="n"></b><span class="t">' + esc(b.title) +
       (b.risk === 'risk' ? ' <span class="star">⚠ Risk</span>' : '') + '</span><span class="go" aria-hidden="true">›</span>' +
       (pair ? '<span class="pair"><small>Before</small><small>After</small>' + thumb(b.before) + thumb(b.after) + '</span>' : '') + '</a>' +
-      '<button class="hold" onclick="hold(' + i + ')">Hold back</button>';
+      (b.options.length === 2 ? '<button class="hold" onclick="hold(' + i + ')">Hold back</button>' : '');
   };
   const part = (name, rows) => rows.length ? '<h2>' + name + ' (' + rows.length + ')</h2><div class="lines">' + rows.map(i => '<div>' + row(i) + '</div>').join('') + '</div>' : '';
   return '<section id="overview"><h1>' + esc(R.title) + '</h1>' +
     part('You will see these', all.filter(i => hasPicture(R.blocks[i]))) + part('You will not see these', all.filter(i => !hasPicture(R.blocks[i]))) +
-    '<div class="two"><button class="confirm" id="ship" onclick="sendRound()"></button>' +
-    '<button class="confirm alt" onclick="this.closest(&quot;section&quot;).classList.toggle(&quot;holding&quot;)">Hold one back</button></div></section>';
+    (allShip(all) ? '<div class="two"><button class="confirm" id="ship" onclick="sendRound()"></button>' +
+      '<button class="confirm alt" onclick="this.closest(&quot;section&quot;).classList.toggle(&quot;holding&quot;)">Hold one back</button></div>'
+      : '<button class="confirm" onclick="showReview()">Check and send</button>') + '</section>';
 }
-// Hold back = the first answer that is not the recommendation, with the note open for the reason.
+// Hold back = the answer B, with the note open for the reason.
 function hold(i) {
-  const b = R.blocks[i], other = b.options.findIndex((_, j) => L(j) !== STATE.suggested[i + 1]);
-  if (other >= 0 && picks[i + 1] !== L(other)) pick(i, L(other));
+  if (picks[i + 1] !== 'B') pick(i, 'B');
   go(i); openNote(i);
 }
 
@@ -1103,16 +1105,16 @@ function updateProgress() {
   main.textContent = isSent ? 'Sent ✓' : !open || STATE.signoff && !all.some(i => !answerOf(i)) ? 'Check and send' : 'Next open';
   main.onclick = main.textContent === 'Next open' ? nextOpen : showReview;
   total.textContent = progress.textContent;
-  const ship = document.getElementById('ship');
-  if (!ship) return;
-  const held = all.filter(i => answerOf(i) && answerOf(i) !== STATE.suggested[i + 1]).length;
-  ship.textContent = isSent ? 'Sent ✓' : held ? 'Ship ' + (all.length - held) + ', hold ' + held + ' back' : 'Ship all ' + all.length;
-  ship.disabled = !!isSent || all.some(i => !answerOf(i) || changed.has(i + 1));
   document.querySelectorAll('[data-line]').forEach(line => {
-    const i = +line.dataset.line, isHeld = answerOf(i) && answerOf(i) !== STATE.suggested[i + 1];
+    const i = +line.dataset.line, isHeld = !!picks[i + 1] && picks[i + 1] !== STATE.suggested[i + 1];
     line.querySelector('.n').textContent = isHeld ? '✕' : i + 1;
     line.classList.toggle('held', isHeld);
   });
+  const ship = document.getElementById('ship');
+  if (!ship) return;
+  const held = all.filter(i => answerOf(i) !== 'A').length;
+  ship.textContent = isSent ? 'Sent ✓' : held ? 'Ship ' + (all.length - held) + ', hold ' + held + ' back' : 'Ship all ' + all.length;
+  ship.disabled = !!isSent || all.some(i => changed.has(i + 1));
 }
 
 // A picture in the lower half of the screen can belong to a different block than the feed header.
@@ -1463,8 +1465,8 @@ function drafts(edit) {
   try { if (Object.keys(all).length) localStorage.setItem(draftKey, JSON.stringify(all)); else localStorage.removeItem(draftKey); } catch {}
 }
 function keepDraft(kind, k, value) {
-  const b = R.blocks[k - 1], was = known[kind][k] ?? null;
-  drafts(all => { (all[b.title] ||= {})[kind] = kind === 'notes' ? { value, was } : { value, was, option: value && b.options[letterAt(value)].name, head: headOf(b) }; });
+  const b = R.blocks[k - 1], was = known[kind][k] ?? null, name = letter => letter && b.options[letterAt(letter)]?.name;
+  drafts(all => { (all[b.title] ||= {})[kind] = kind === 'notes' ? { value, was } : { value, option: name(value), was: name(was), head: headOf(b) }; });
 }
 function dropDraft(kind, k, value) {
   const title = R.blocks[k - 1].title;
@@ -1481,10 +1483,10 @@ function restoreDrafts() {
       continue;
     }
     if (notes) { known.notes[k] = notes.was; queued.notes[k] = notes.value; setLocal('notes', k, notes.value); }
-    const at = pick?.value ? (b.options || []).findIndex(o => o.name === pick.option) : -1;
     if (!pick) continue;
-    if (pick.head !== headOf(b) || pick.value && at < 0) { drafts(all => { delete all[title].picks; }); continue; }
-    known.picks[k] = pick.was; queued.picks[k] = pick.value && L(at); setLocal('picks', k, queued.picks[k]);
+    const letter = name => { const j = (b.options || []).findIndex(o => o.name === name); return j < 0 ? null : L(j); };
+    if (pick.head !== headOf(b) || pick.value && !letter(pick.option)) { drafts(all => { delete all[title].picks; }); continue; }
+    known.picks[k] = letter(pick.was); queued.picks[k] = pick.value && letter(pick.option); setLocal('picks', k, queued.picks[k]);
     keepDraft('picks', k, queued.picks[k]);
   }
   if (Object.keys({ ...queued.picks, ...queued.notes }).length) save('picks', {});
@@ -1502,8 +1504,8 @@ function setLocal(kind, k, value) {
 function newerAnswer(kind, k, theirs) {
   known[kind][k] = theirs;
   const mine = kind === 'notes' ? noteText[k] : null;
-  if (mine && theirs && mine !== theirs) {
-    const both = mine.includes(theirs) ? mine : theirs + '\n' + mine;
+  if (mine && mine !== theirs) {
+    const both = !theirs || mine.includes(theirs) ? mine : theirs + '\n' + mine;
     queued.notes[k] = both; keepDraft('notes', k, both); setLocal('notes', k, both);
     return save('notes', {});
   }
@@ -1577,11 +1579,13 @@ async function sendRound() {
   if (sending) return;
   sending = true;
   flushNote();
+  const shown = () => JSON.stringify([picks, noteText]), tapped = shown();
   let ok = false;
   try {
     if (await refresh()) return answersChanged();
     await save('picks', {});
     if (failed.picks || failed.notes) throw new Error('not saved');
+    if (shown() !== tapped) return answersChanged(); // a save found a newer answer from another device
     const r = await post('done', JSON.stringify({ picks, notes: noteText, lost: lostDrafts }));
     if (r.status === 412) return refresh().then(answersChanged);
     if (r.status === 409) roundChanged();

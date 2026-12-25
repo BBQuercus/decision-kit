@@ -28,7 +28,6 @@ Stdlib only, except `shoot` and the picture comparison in `check`, which run Pil
 from __future__ import annotations
 
 import argparse
-import contextlib
 import datetime as dt
 import difflib
 import hashlib
@@ -42,7 +41,6 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from mimetypes import guess_type
@@ -51,6 +49,7 @@ from typing import Any, Literal, NamedTuple, NotRequired, TypedDict
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import inbox
+from .store import locked, read_json, write_atomic, write_json
 
 PKG = Path(__file__).resolve().parent
 WEB = PKG / "web"
@@ -127,43 +126,6 @@ class Round(TypedDict):
     blocks: list[Block]
 
 
-def write_atomic(path: Path, text: str) -> None:
-    """Replace a file in one step, so a reader on another server thread never sees half a file."""
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    with os.fdopen(fd, "w") as f:
-        f.write(text)
-    Path(tmp).replace(path)
-
-
-@contextlib.contextmanager
-def locked(folder: Path, limit: float = 10) -> Iterator[None]:
-    """One writer at a time in a folder, across threads and processes (the server, and agents that run `decide`).
-    A lock older than `limit` seconds was left behind by a process that died, and is broken."""
-    folder.mkdir(parents=True, exist_ok=True)
-    lock = folder / ".lock"
-    while True:
-        try:
-            lock.touch(exist_ok=False)
-            break
-        except FileExistsError:
-            with contextlib.suppress(FileNotFoundError):
-                if time.time() - lock.stat().st_mtime > limit:
-                    lock.unlink()
-            time.sleep(0.01)
-    try:
-        yield
-    finally:
-        lock.unlink(missing_ok=True)
-
-
-def read_json(path: Path | None) -> dict[str, Any]:
-    """Read a saved state object. Only a missing file means there is no state yet."""
-    state = json.loads(path.read_text()) if path and path.exists() else {}
-    if not isinstance(state, dict):
-        raise ValueError(f"Expected a JSON object in {path}")
-    return state
-
-
 def inside(base: Path, rel: str) -> Path | None:
     """base/rel if it is a file that resolves inside base (no symlink or .. escapes), else None."""
     target = (base / rel).resolve()
@@ -185,8 +147,7 @@ def files_token(rdir: Path) -> str:
     for path in sorted(rdir.rglob("*")):
         rel = path.relative_to(rdir)
         if path.is_file() and not rel.name.startswith(".") and rel.parts[0] not in (*SAVED, "data"):
-            stat = path.stat()
-            seen.update(f"{rel}\0{stat.st_size}\0{stat.st_mtime_ns}\0".encode())
+            seen.update(f"{rel}\0{hashlib.sha1(path.read_bytes()).hexdigest()}\0".encode())
     return seen.hexdigest()[:16]
 
 
@@ -311,7 +272,7 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
             if m.get("tag", "changed") not in TAGS:
                 errors.append(f"{where} mark {i}: tag must be changed/look/critique")
 
-    pairs: list[tuple[str, Path, Path]] = []  # before and after pictures
+    pairs: list[tuple[str, bool, Path, Path]] = []  # before and after pictures, and whether a mark says «changed»
     titles = [b.get("title") for b in spec.get("blocks", [])]
     for title in sorted({t for t in titles if t and titles.count(t) > 1}):
         errors.append(f"several blocks are named «{title}»: answers belong to a title, so give each its own")
@@ -355,9 +316,7 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
                 marked = any(
                     m.get("tag", "changed") == "changed" for m in [*old.get("marks", []), *new.get("marks", [])]
                 )
-                if a.read_bytes() == z.read_bytes() and marked:
-                    errors.append(f"{where}: before and after are the same picture, but a mark says «changed»")
-                pairs.append((where, a, z))
+                pairs.append((where, marked, a, z))
         if kind in ("info", "question") and "visual" in b:
             visual(f"{where} visual", b["visual"], need=True)
         if "visuals" in b:
@@ -398,37 +357,43 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
     if stale:
         names = ", ".join(sorted(set(stale))[:3]) + (" …" if len(set(stale)) > 3 else "")
         warns.append(f"older than commit {spec['commit'][:7]}, stale? {names}")
-    for (where, _, _), share in zip(pairs, changed_shares([(a, z) for _, a, z in pairs]), strict=False):
-        if 0 < share < 0.5:
+    for (where, marked, _, _), share in zip(pairs, changed_shares([(a, z) for *_, a, z in pairs]), strict=True):
+        if share == 0 and marked:
+            errors.append(f"{where}: before and after are the same picture, but a mark says «changed»")
+        elif share is not None and 0 < share < 0.5:
             warns.append(f"{where}: only {share:.2g} % of the picture changed – crop both pictures to that spot")
     return errors, warns
 
 
-def changed_shares(pairs: list[tuple[Path, Path]]) -> list[float]:
-    """How much of each picture changed, in %. Pillow runs through uv, like in `shoot`; without uv: empty."""
+def changed_shares(pairs: list[tuple[Path, Path]]) -> list[float | None]:
+    """How much of each picture changed, in %. 0 only for equal pictures, None if it cannot tell. Pillow runs through
+    uv, like in `shoot`."""
     if not pairs:
         return []
     code = """
 import json, sys
 from PIL import Image, ImageChops
 def share(a, z):
-    a, z = (Image.open(p).convert("RGB") for p in (a, z))
+    a, z = (Image.open(p).convert("RGBA") for p in (a, z))
     if a.size != z.size: return 100
-    a, z = (i.reduce(2) if min(i.size) > 1 else i for i in (a, z))
-    changed = ImageChops.difference(a, z).convert("L").point(lambda v: 255 if v > 24 else 0).histogram()[255]
-    return 100 * changed / (a.width * a.height)
+    diff = ImageChops.difference(a, z)
+    if not any(high for _, high in diff.getextrema()): return 0
+    changed = diff.convert("RGB").convert("L").point(lambda v: 255 if v > 8 else 0).histogram()[255]
+    return max(100 * changed / (a.width * a.height), 0.001)
 def safe(pair):
     try: return share(*pair)
-    except Exception: return 100
+    except Exception: return None
 print(json.dumps([safe(p) for p in json.loads(sys.argv[1])]))
 """
     cmd = ["uv", "run", "-q", "--no-project", "--with", "pillow", "python", "-c", code]
     try:
         paths = json.dumps([[str(a), str(z)] for a, z in pairs])
         done = subprocess.run([*cmd, paths], capture_output=True, text=True, timeout=60)
-        return json.loads(done.stdout) if done.returncode == 0 else []
+        if done.returncode == 0:
+            return json.loads(done.stdout)
     except (OSError, subprocess.TimeoutExpired):
-        return []
+        pass
+    return [None] * len(pairs)
 
 
 TOKEN = re.compile(r"\n|[^\S\n]+|\w+|[^\w\s]")
@@ -505,47 +470,66 @@ def cmd_put(a: argparse.Namespace) -> int:
     source = Path(a.block).resolve()
     block: Block = json.loads(source.read_text())
     if not NAME.match(a.project) or not block.get("title") or not block.get("commit"):
-        print(
-            "put needs a project name, and a block with 'title' and 'commit' (the full head it ships)", file=sys.stderr
-        )
+        print("put needs a project, and a block with 'title' and 'commit' (the full head it ships)", file=sys.stderr)
         return 2
     block.setdefault("kind", "compare" if "before" in block else "question")
     block.setdefault("options", [{"name": "Ship it"}, {"name": "Needs changes"}])
     block.setdefault("recommend", "A")
+    files = own_files(block, source.parent)
     base = ROUNDS / a.project
-    with locked(base, limit=180):  # the check inside can take a while on a busy computer
-        rdir = next((d for d in sorted(base.glob("*-updates-sign-off*"), reverse=True) if is_open(d)), None)
-        if not rdir:
-            stem = base / f"{dt.date.today().isoformat()}-updates-sign-off"
-            rdir = next(d for n in range(1, 100) if not (d := Path(f"{stem}-{n}" if n > 1 else stem)).exists())
-        rdir.mkdir(exist_ok=True)
-        path = rdir / "round.json"
-        before = path.read_text() if path.exists() else ""
-        spec: Round = json.loads(before) if before else {"title": "", "project": a.project, "commit": "", "blocks": []}
-        prefix = re.sub(r"[^a-z0-9]+", "-", block["title"].lower()).strip("-")[:40]
-        for part in (
-            block,
-            *(block.get(k, {}) for k in ("before", "after", "visual")),
-            *block["options"],
-            *block.get("visuals", []),
-            *block.get("details", []),
-        ):
-            for key in ("img", "src", "file"):
-                if name := part.get(key):  # type: ignore[attr-defined]
-                    if (source.parent / name).is_file():
-                        shutil.copyfile(source.parent / name, rdir / f"{prefix}-{Path(name).name}")
-                    part[key] = f"{prefix}-{Path(name).name}"  # type: ignore[index]
-        spec["blocks"] = [b for b in spec["blocks"] if b["title"] != block["title"]] + [block]
-        spec["blocks"].sort(key=lambda b: not b.keys() & {"before", "visual", "visuals"})  # what he sees comes first
-        name, count = a.name or spec["title"].split(":")[0] or a.project, len(spec["blocks"])
-        spec["title"] = f"{name}: {count} update{'s' if count > 1 else ''} ready"
-        write_atomic(path, json.dumps(spec, indent=2, ensure_ascii=False) + "\n")
-        result = cmd_check(argparse.Namespace(dir=rdir))
-        if result and before:
-            write_atomic(path, before)  # the page of the other updates stays as it was
-        elif result:
-            shutil.rmtree(rdir)  # made a moment ago, by this command
-    return result
+    with locked(base):
+        while True:
+            rdir = next((d for d in sorted(base.glob("*-updates-sign-off*"), reverse=True) if is_open(d)), None)
+            if not rdir:
+                stem = f"{dt.date.today().isoformat()}-updates-sign-off"
+                rdir = next(d for n in range(1, 100) if not (d := base / (f"{stem}-{n}" if n > 1 else stem)).exists())
+            text = with_block(rdir, block, a.name or "", a.project)
+            # Check a copy first: a faulty block must not change the page that the human may have open.
+            with tempfile.TemporaryDirectory() as tmp:
+                copy = Path(tmp) / rdir.name
+                shutil.copytree(rdir, copy) if rdir.exists() else copy.mkdir()
+                for name, path in files.items():
+                    shutil.copyfile(path, copy / name)
+                (copy / "round.json").write_text(text)
+                if print_check(copy):
+                    return 1
+            with locked(rdir):
+                if (rdir / "round.json").exists() and not is_open(rdir):
+                    continue  # the human sent the page during the check, so this update starts a new one
+                for name, path in files.items():
+                    shutil.copyfile(path, rdir / name)
+                write_atomic(rdir / "round.json", text)
+                publish(rdir)
+            list_round(rdir)
+            print(f"ok – {url_for(rdir)}")
+            return 0
+
+
+def own_files(block: Block, folder: Path) -> dict[str, Path]:
+    """Give each file of a block a name of its own in the shared round, and return {new name: the file}. The name holds
+    the content, so a new picture never replaces the one that an open page shows."""
+    files: dict[str, Path] = {}
+    sides = [block.get(k, {}) for k in ("before", "after", "visual")]
+    for part in (*sides, *block["options"], *block.get("visuals", []), *block.get("details", [])):
+        for key in ("img", "src", "file"):
+            if (name := part.get(key)) and (path := folder / name).is_file():  # type: ignore[attr-defined]
+                new = f"{hashlib.sha1(path.read_bytes()).hexdigest()[:10]}-{path.name}"
+                files[new] = path
+                part[key] = new  # type: ignore[index]
+    return files
+
+
+def with_block(rdir: Path, block: Block, name: str, project: str) -> str:
+    """round.json of a shared sign-off page with this block added, or in place of the one with the same title."""
+    path = rdir / "round.json"
+    spec: Round = {"title": "", "project": project, "commit": "", "blocks": []}
+    if path.exists():
+        spec = json.loads(path.read_text())
+    spec["blocks"] = [b for b in spec["blocks"] if b["title"] != block["title"]] + [block]
+    spec["blocks"].sort(key=lambda b: not b.keys() & {"before", "visual", "visuals"})  # what he sees comes first
+    count = len(spec["blocks"])
+    spec["title"] = f"{name or spec['title'].split(':')[0] or project}: {count} update{'s' if count > 1 else ''} ready"
+    return json.dumps(spec, indent=2, ensure_ascii=False) + "\n"
 
 
 def is_open(rdir: Path) -> bool:
@@ -558,12 +542,7 @@ def is_open(rdir: Path) -> bool:
 
 def cmd_check(a: argparse.Namespace) -> int:
     rdir = Path(a.dir).resolve()
-    errors, warns = check_round(rdir)
-    for w in warns:
-        print(f"warn: {w}")
-    for e in errors:
-        print(f"error: {e}")
-    if errors:
+    if print_check(rdir):
         return 1
     with locked(rdir):
         sent = sent_answer(rdir)
@@ -573,15 +552,27 @@ def cmd_check(a: argparse.Namespace) -> int:
             print(sent["answer"], end="")
             mark_read(rdir, sent)
             return 1
-        token = files_token(rdir)
-        if not (rdir / ".files").exists() or (rdir / ".files").read_text() != token:
-            (rdir / "done.json").unlink(missing_ok=True)  # this version of the round waits for a new Send …
-            write_atomic(rdir / ".rev", os.urandom(8).hex())  # … and open tabs of the old one can no longer answer
-            write_atomic(rdir / ".files", token)
-            (rdir / ".progress.json").unlink(missing_ok=True)
+        publish(rdir)
     list_round(rdir)
     print(f"ok – {url_for(rdir)}")
     return 0
+
+
+def print_check(rdir: Path) -> bool:
+    """Print what is wrong with a round. True if it has errors."""
+    errors, warns = check_round(rdir)
+    print("".join([*(f"warn: {w}\n" for w in warns), *(f"error: {e}\n" for e in errors)]), end="")
+    return bool(errors)
+
+
+def publish(rdir: Path) -> None:
+    """Make the present files the version that the human answers. The caller holds the lock of the round."""
+    token = files_token(rdir)
+    if not (rdir / ".files").exists() or (rdir / ".files").read_text() != token:
+        (rdir / "done.json").unlink(missing_ok=True)  # this version of the round waits for a new Send …
+        write_atomic(rdir / ".rev", os.urandom(8).hex())  # … and open tabs of the old one can no longer answer
+        write_atomic(rdir / ".files", token)
+        (rdir / ".progress.json").unlink(missing_ok=True)
 
 
 def cmd_picks(a: argparse.Namespace) -> int:
@@ -665,16 +656,16 @@ def save_answers(rdir: Path, spec: Round, given: Answers) -> None:
         ("picks.json", {k: v["pick"] for k, v in saved.items() if "pick" in v}),
         ("notes.json", {k: v["note"] for k, v in saved.items() if "note" in v}),
     ):
-        write_atomic(rdir / name, json.dumps(state, indent=1, ensure_ascii=False) + "\n")
+        write_json(rdir / name, state)
 
 
 def adopt_old_answers() -> None:
-    """Once per round from before version 0.2: note which titles its answers belong to and which files it shows, before
-    an agent changes the round."""
+    """Once per round from before version 0.2: note which titles its answers belong to, and which files were sent.
+    Later an agent can change the round, and then nobody could tell."""
     for path in ROUNDS.glob("*/*/round.json"):
         rdir = path.parent
         try:
-            if (rdir / ".rev").exists() and not (rdir / ".files").exists():
+            if sent_answer(rdir) and not (rdir / ".files").exists():
                 write_atomic(rdir / ".files", files_token(rdir))
             if not (rdir / ".answers.json").exists() and saved_answers(rdir):
                 spec: Round = json.loads(path.read_text())
@@ -697,7 +688,7 @@ def read_at(rdir: Path, sent: dict[str, Any]) -> str | None:
 
 def mark_read(rdir: Path, sent: dict[str, Any]) -> None:
     if not read_at(rdir, sent):
-        write_atomic(rdir / ".read.json", json.dumps({"sent": sent["at"], "at": now()}))
+        write_json(rdir / ".read.json", {"sent": sent["at"], "at": now()})
 
 
 def now() -> str:
@@ -724,25 +715,29 @@ def answer_text(spec: Round, given: Answers) -> str:
 
 
 def round_dir(name: str) -> Path | None:
-    """The folder of a round, from a path that an agent typed."""
-    rdir = Path(name).resolve()
+    """The folder of a round, from the path or the number in «For you» that an agent typed."""
+    entry = inbox.find(inbox_dir(), int(name)) if name.isdigit() else None
+    rdir = (ROUNDS / entry["path"] if entry and "path" in entry else Path(name)).resolve()
     return rdir if (rdir / "round.json").is_file() else None
 
 
 def cmd_wait(a: argparse.Namespace) -> int:
     """Block until the human answers, then print the answer: a round as it was sent, or an entry of «For you»."""
-    n = int(a.dir) if str(a.dir).isdigit() else None
-    rdir = None if n else round_dir(a.dir)
+    rdir = round_dir(str(a.dir))
+    n = int(a.dir) if not rdir and str(a.dir).isdigit() else 0
     if not (rdir or n and inbox.find(inbox_dir(), n)):
         print(f"not a round folder or a number in «For you»: {a.dir}", file=sys.stderr)
         return 2
+    if rdir:
+        list_round(rdir, again=False)  # a round from before version 0.2 has no number yet
 
     def answer() -> str | None:
         if n:
-            entry = inbox.find(inbox_dir(), n)
-            if not entry or "closed" not in entry:
-                return None
-            write_entry({**entry, "read": now()})
+            with locked(inbox_dir()):
+                entry = inbox.find(inbox_dir(), n)
+                if not entry or "closed" not in entry:
+                    return None
+                inbox.save(inbox_dir(), {**entry, "read": now()})  # from now on the human cannot take it back
             note = f"\n  note: {entry['note']}" if entry.get("note") else ""
             return f"{n} {entry.get('title')}: {entry.get('answer', '–')}{note}\n"
         assert rdir
@@ -781,9 +776,10 @@ def cmd_progress(a: argparse.Namespace) -> int:
     if not rdir:
         print(f"not a round folder: {a.dir}", file=sys.stderr)
         return 2
-    steps = read_json(inside(rdir, ".progress.json")).get("steps", [])
-    steps = [s for s in steps if s["text"] != a.text] + [{"at": now(), "text": a.text, "done": a.done}]
-    write_atomic(rdir / ".progress.json", json.dumps({"steps": steps}, indent=1, ensure_ascii=False) + "\n")
+    with locked(rdir):
+        steps = read_json(inside(rdir, ".progress.json")).get("steps", [])
+        steps = [s for s in steps if s["text"] != a.text] + [{"at": now(), "text": a.text, "done": a.done}]
+        write_json(rdir / ".progress.json", {"steps": steps})
     return 0
 
 
@@ -791,22 +787,19 @@ def inbox_dir() -> Path:
     return ROUNDS / ".inbox"
 
 
-def write_entry(entry: inbox.Entry) -> None:
-    write_atomic(inbox_dir() / f"{entry['n']}.json", json.dumps(entry, indent=1, ensure_ascii=False) + "\n")
-
-
-def list_round(rdir: Path) -> None:
-    """Give a round its number in «For you». A new version of a closed round waits again."""
+def list_round(rdir: Path, again: bool = True) -> None:
+    """Give a round its number in «For you». With `again`, a closed round waits again."""
     try:
         path = rdir.resolve().relative_to(ROUNDS.resolve()).as_posix()
     except ValueError:
         return  # a round outside the rounds folder has no page
-    entry = inbox.find_round(inbox_dir(), path)
-    if not entry:
-        inbox.add(inbox_dir(), "round", now(), path=path, thread=THREAD)
-    elif "closed" in entry or THREAD and entry.get("thread") != THREAD:
-        kept = {k: v for k, v in entry.items() if k not in ("closed", "answer")}
-        write_entry(kept | ({"thread": THREAD} if THREAD else {}))  # type: ignore[arg-type]
+    with locked(inbox_dir()):
+        entry = inbox.find_round(inbox_dir(), path)
+        if not entry:
+            inbox.add(inbox_dir(), "round", now(), path=path, thread=THREAD)
+        elif again and ("closed" in entry or THREAD and entry.get("thread") != THREAD):
+            kept = {k: v for k, v in entry.items() if k not in ("closed", "answer")}
+            inbox.save(inbox_dir(), kept | ({"thread": THREAD} if THREAD else {}))  # type: ignore[arg-type]
 
 
 def cmd_add(a: argparse.Namespace) -> int:
@@ -818,21 +811,23 @@ def cmd_add(a: argparse.Namespace) -> int:
         print("--by takes a day: YYYY-MM-DD", file=sys.stderr)
         return 2
     fields = {k: getattr(a, k) for k in ("title", "detail", "link", "where", "minutes", "by", "urgent", "recommend")}
-    print(inbox.add(inbox_dir(), a.kind, now(), options=options, thread=THREAD, **fields)["n"])
+    with locked(inbox_dir()):
+        print(inbox.add(inbox_dir(), a.kind, now(), options=options, thread=THREAD, **fields)["n"])
     return 0
 
 
 def cmd_close(a: argparse.Namespace) -> int:
     """Take a line off «For you»: answered in the chat, replaced, or no longer needed."""
-    if str(a.dir).isdigit():
-        entry = inbox.find(inbox_dir(), int(a.dir))
-    else:
-        rdir = round_dir(a.dir)
-        entry = inbox.find_round(inbox_dir(), f"{rdir.parent.name}/{rdir.name}") if rdir else None
-    if not entry:
-        print(f"not in «For you»: {a.dir}", file=sys.stderr)
-        return 2
-    write_entry({**entry, "closed": now(), "answer": a.why})
+    rdir = round_dir(a.dir)
+    with locked(inbox_dir()):
+        if rdir:
+            entry = inbox.find_round(inbox_dir(), f"{rdir.parent.name}/{rdir.name}")
+        else:
+            entry = inbox.find(inbox_dir(), int(a.dir)) if a.dir.isdigit() else None
+        if not entry:
+            print(f"not in «For you»: {a.dir}", file=sys.stderr)
+            return 2
+        inbox.save(inbox_dir(), {**entry, "closed": now(), "answer": a.why})
     return 0
 
 
@@ -847,7 +842,9 @@ def minutes_for(spec: Round) -> int:
 def visible_text(b: Block) -> str:
     """The words of a block that the human sees without opening anything."""
     parts = [b.get("title"), b.get("question"), b.get("why"), None if b.get("options") else b.get("body")]
-    return " ".join(plain(p) for p in [*parts, *(t for o in b.get("options", []) for t in (o["name"], o.get("desc")))])
+    return " ".join(
+        plain(p) for p in [*parts, *(t for o in b.get("options", []) for t in (o.get("name"), o.get("desc")))]
+    )
 
 
 def for_you() -> dict[str, list[dict[str, Any]]]:
@@ -856,8 +853,12 @@ def for_you() -> dict[str, list[dict[str, Any]]]:
     today = dt.date.today().isoformat()
     for entry in inbox.entries(inbox_dir()):
         row: dict[str, Any] = {**entry}
+        if entry.get("closed", "9") < today:
+            continue
         if entry["kind"] == "round":
             try:
+                if (sent := sent_answer(ROUNDS / entry["path"])) and sent["at"] < today:
+                    continue
                 row |= round_row(entry["path"])
             except (OSError, ValueError, TypeError, AttributeError, KeyError):
                 continue  # A deleted or broken round must not hide the rest of the list.
@@ -1231,11 +1232,10 @@ class Handler(BaseHTTPRequestHandler):
         target = inside(rdir, rest)
         if not target:
             return self.send(404, b"not found", "text/plain")
-        ctype, stat = ctype_of(target), target.stat()
-        etag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
+        ctype, data = ctype_of(target), target.read_bytes()
+        etag = f'"{hashlib.sha1(data).hexdigest()}"'
         if self.headers.get("If-None-Match") == etag:
             return self.send(HTTPStatus.NOT_MODIFIED, b"", ctype, {"ETag": etag})
-        data = target.read_bytes()
         # Safari plays a <video> only when the server answers byte ranges (206)
         rng = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
         if rng and (rng[1] or rng[2]):
@@ -1268,6 +1268,9 @@ class Handler(BaseHTTPRequestHandler):
             if not entry or entry["kind"] == "round" or not isinstance(body, dict):
                 return self.send(404, b"not found", "text/plain")
             answer, note = body.get("answer"), body.get("note", entry.get("note", ""))
+            # An old view: it answers what already has an answer, or takes back what an agent has read.
+            if "closed" in entry if answer else "read" in entry:
+                return self.send(HTTPStatus.CONFLICT, b"this line changed meanwhile", "text/plain")
             allowed = (None, "note", "done") if entry["kind"] == "todo" else (None, "note", *entry.get("options", []))
             if answer not in allowed or not isinstance(note, str) or answer == "note" and not note.strip():
                 return self.send(HTTPStatus.BAD_REQUEST, b"not one of the options", "text/plain")
@@ -1276,7 +1279,7 @@ class Handler(BaseHTTPRequestHandler):
                 kept["note"] = note.strip()
             if answer:
                 kept |= {"answer": answer, "closed": now()}
-            write_entry(kept)  # type: ignore[arg-type]
+            inbox.save(inbox_dir(), kept)  # type: ignore[arg-type]
         self.send(200, b"saved", "text/plain")
 
     def do_POST(self) -> None:
@@ -1300,7 +1303,7 @@ class Handler(BaseHTTPRequestHandler):
                 ddir.mkdir(exist_ok=True)
                 if not ddir.resolve().is_relative_to(rdir):
                     return self.send(HTTPStatus.FORBIDDEN, b"data/ points outside the round", "text/plain")
-                write_atomic(ddir / f"{data[1]}.json", json.dumps(body, indent=1, ensure_ascii=False) + "\n")
+                write_json(ddir / f"{data[1]}.json", body)
                 return self.send(200, b"saved", "text/plain")
             if rest not in ("picks", "notes", "done"):
                 return self.send(404, b"not found", "text/plain")
@@ -1333,7 +1336,8 @@ class Handler(BaseHTTPRequestHandler):
                 given.lost.update({title: str(note) for title, note in lost.items()})
                 save_answers(rdir, spec, given)
                 sent = {"at": now(), "rev": rev, "answer": answer_text(spec, given)}
-                write_atomic(rdir / "done.json", json.dumps(sent, indent=1, ensure_ascii=False) + "\n")
+                (rdir / ".progress.json").unlink(missing_ok=True)  # the steps were about the Send before
+                write_json(rdir / "done.json", sent)
                 return self.send(200, b"sent", "text/plain")
             # {"set": {"3": "B"}, "was": {"3": null}}: a block changes only if the server still holds what the page saw,
             # so neither a stale page nor a repeated save replaces a newer answer from another device.
