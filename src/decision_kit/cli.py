@@ -257,12 +257,12 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
                 errors.append(f"{where} mark {i}: tag must be changed/look/critique")
 
     # The human reads titles, questions and options without the code or the report beside them.
-    # File types are listed, so that a web address with a port («kit.local:8799») passes.
-    files = r"[\w/.-]+\.(?:py|[mc]?[jt]sx?|css|html|sql|sh|md|json|ya?ml|toml|txt|rs|go|swift|kt|java):\d+"
+    files = r"[\w/.-]+\.[a-z]\w{0,7}:\d+"
     finding = rf"\b{re.escape(str(spec.get('project')))}-\d+\b"  # «shop-12», an id from a report
 
     def warn_codes(where: str, texts: list[str | None]) -> None:
-        if codes := sorted({c for t in texts for c in re.findall(f"{files}|{finding}", plain(t))}):
+        read = re.sub(r"https?://\S+", "", " ".join(plain(t) for t in texts))  # an address with a port is no file
+        if codes := sorted(set(re.findall(f"{files}|{finding}", read))):
             warns.append(f"{where}: {', '.join(codes[:4])} – say it in words, and show code in a text-file visual")
 
     warn_codes("round", [spec.get("title")])

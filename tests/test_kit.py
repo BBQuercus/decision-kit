@@ -104,13 +104,13 @@ def test_check_warns_about_codes_in_the_text_the_human_reads(rounds: Path) -> No
         {"question": "Fix ui/map.tsx:210?"},
         {"question": "Fix the map at 14:30?", "body": "map.tsx:210 " * 20},
         {"title": "shop-1234"},
-        {"question": "Fix README.md:42?"},
-        {"question": "Open it on kit.local:8799?"},
+        {"question": "Fix data/results.csv:42?"},
+        {"question": "Open https://example.sh:443/r at 14:30?"},
     ]
     blocks = [{"kind": "info", "title": "Map", "body": "y" * 120} | t for t in texts]
     edit_spec(rdir, lambda s: s.update(blocks=blocks, project="shop", title="Round for shop-7"))
     _, warns = cli.check_round(rdir)
-    found = ["round: shop-7 ", "block 1: ui/map.tsx:210 ", "block 3: shop-1234 ", "block 4: README.md:42 "]
+    found = ["round: shop-7 ", "block 1: ui/map.tsx:210 ", "block 3: shop-1234 ", "block 4: data/results.csv:42 "]
     assert len(warns) == 4 and all(f in w for f, w in zip(found, warns, strict=True)), warns
 
 
