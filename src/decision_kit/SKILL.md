@@ -32,6 +32,7 @@ Use a round when the human must see something to decide: a UI change, a refactor
 
 - One block is one decision or one thing to see. Put the most important block first.
 - Keep the feed short. Put section context in the next block’s `question`. `decide check` warns about an `info` block with no visual, no options and almost no text.
+- Write titles, questions and options for a reader who saw no code and no report: say what a user of the product notices. `decide check` warns about a file with a line number or a finding id there; show code in a `file` visual.
 - Every `pick` and `question` block has `recommend` (an option letter) and `why` (one sentence).
 - At most 5 options per block (keys A–E). Give options plain names («Dropdown», not «A – Dropdown»): the page adds the letter.
 - Refer to blocks and options by position in chat: «2» is block 2, «2B» is its option B.
