@@ -325,15 +325,15 @@ def test_a_tap_goes_out_once_when_the_human_goes_on_at_once(browser, kit: Path, 
 
 
 @pytest.mark.parametrize(
-    "change",
+    ("change", "questions"),
     [
-        {"kind": "info", "body": "x" * 200, "recommend": ""},  # no suggestion
-        {"options": [{"name": "Needs changes"}, {"name": "Ship it"}]},
-        {"options": [{"name": "Ship it"}, {"name": "Ship it on Monday"}]},
-        {"options": [{"name": "Yes"}, {"name": "No"}]},  # a question between the updates
+        ({"kind": "info", "body": "x" * 200, "recommend": ""}, 0),  # no suggestion
+        ({"options": [{"name": "Needs changes"}, {"name": "Ship it"}]}, 0),
+        ({"options": [{"name": "Ship on Monday"}, {"name": "Ship next week"}]}, 1),
+        ({"options": [{"name": "Yes"}, {"name": "No"}]}, 1),
     ],
 )
-def test_ship_all_stands_only_where_a_ships_and_b_does_not(browser, kit: Path, decide, change: dict) -> None:
+def test_ship_all_stands_only_where_a_ships_and_b_does_not(browser, kit, decide, change: dict, questions: int) -> None:
     signoff = make_round(kit / "shop" / "sign-off", "Shop sign-off", 3)
     spec = json.loads((signoff / "round.json").read_text())
     spec["blocks"][1] |= change
@@ -343,7 +343,7 @@ def test_ship_all_stands_only_where_a_ships_and_b_does_not(browser, kit: Path, d
     page.goto(cli.url_for(signoff))
     page.locator("#overview").get_by_role("button", name="Check and send").wait_for()
     assert not page.locator("#ship").count()
-    assert page.get_by_text("To answer (1)").count() == (change.get("options", [{}])[0].get("name") == "Yes")
+    assert page.get_by_text("To answer (1)").count() == questions
     page.close()
 
 

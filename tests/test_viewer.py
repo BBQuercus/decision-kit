@@ -245,6 +245,11 @@ def test_the_answers_of_every_kind_of_block_stand_at_the_left_under_the_text(bro
         places.add((choices["x"], choices["width"]))
     assert len(places) == 1
     assert page.locator(".q").first.bounding_box()["width"] > 550  # text alone takes the free space
+    before, after = (v.bounding_box() for v in page.locator("article").nth(2).locator(".vis").all())
+    assert before["y"] == after["y"]
+    page.set_viewport_size({"width": 1000, "height": 900})  # too narrow for two pictures beside the answers
+    before, after = (v.bounding_box() for v in page.locator("article").nth(2).locator(".vis").all())
+    assert before["x"] == after["x"] and before["width"] > 550
     page.close()
 
 
