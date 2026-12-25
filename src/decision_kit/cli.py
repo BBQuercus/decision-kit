@@ -28,6 +28,7 @@ Stdlib only, except `shoot` and the picture comparison in `check`, which run Pil
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import difflib
 import hashlib
@@ -96,6 +97,7 @@ class Detail(TypedDict, total=False):
 
 
 class Block(TypedDict):
+    thread: NotRequired[str]  # from `decide put`: the chat of the agent that waits for this block
     kind: Literal["pick", "question", "compare", "info"]
     title: str
     pr: NotRequired[str]
@@ -386,6 +388,7 @@ def changed_shares(pairs: list[tuple[Path, Path]]) -> list[float | None]:
 import json, sys
 from PIL import Image, ImageChops
 def share(a, z):
+    if open(a, "rb").read() == open(z, "rb").read(): return 0
     a, z = (Image.open(p).convert("RGBA") for p in (a, z))
     if a.size != z.size: return 100
     diff = ImageChops.difference(a, z)
@@ -487,6 +490,8 @@ def cmd_put(a: argparse.Namespace) -> int:
     block.setdefault("kind", "compare" if "before" in block else "question")
     block.setdefault("options", [{"name": "Ship it"}, {"name": "Needs changes"}])
     block.setdefault("recommend", "A")
+    if THREAD:
+        block["thread"] = THREAD
     files = own_files(block, source.parent)
     base = ROUNDS / a.project
     with locked(base):
@@ -509,7 +514,9 @@ def cmd_put(a: argparse.Namespace) -> int:
                 if (rdir / "round.json").exists() and not is_open(rdir):
                     continue  # the human sent the page during the check, so this update starts a new one
                 for name, path in files.items():
-                    shutil.copyfile(path, rdir / name)
+                    if not (rdir / name).exists():  # the name holds the content; a page may load the file right now
+                        shutil.copyfile(path, rdir / f".{name}.tmp")
+                        (rdir / f".{name}.tmp").replace(rdir / name)
                 write_atomic(rdir / "round.json", text)
                 publish(rdir)
             list_round(rdir)
@@ -557,17 +564,26 @@ def cmd_check(a: argparse.Namespace) -> int:
     if print_check(rdir):
         return 1
     with locked(rdir):
-        sent = sent_answer(rdir)
-        if sent and not read_at(rdir, sent):
-            old = "" if sent.get("rev") == round_rev(rdir) else " It is about the version before your last change."
-            print(f"error: the human sent this answer and no agent has read it.{old} Act on it, then check again:")
-            print(sent["answer"], end="")
-            mark_read(rdir, sent)
+        if unread(rdir):
             return 1
         publish(rdir)
     list_round(rdir)
     print(f"ok – {url_for(rdir)}")
     return 0
+
+
+def unread(rdir: Path) -> bool:
+    """Print an answer that the human sent and that no agent has read. The caller holds the lock of the round."""
+    sent = sent_answer(rdir)
+    if not sent or read_at(rdir, sent):
+        return False
+    files = inside(rdir, ".files")
+    same = sent.get("rev") == round_rev(rdir) and (not files or files.read_text() == files_token(rdir))
+    old = "" if same else " It is about the version before your last change."
+    print(f"error: the human sent this answer and no agent has read it.{old} Act on it, then run this again:")
+    print(sent["answer"], end="")
+    mark_read(rdir, sent)
+    return True
 
 
 def print_check(rdir: Path) -> bool:
@@ -699,8 +715,18 @@ def read_at(rdir: Path, sent: dict[str, Any]) -> str | None:
 
 
 def mark_read(rdir: Path, sent: dict[str, Any]) -> None:
-    if not read_at(rdir, sent):
-        write_json(rdir / ".read.json", {"sent": sent["at"], "at": now()})
+    seen = read_json(inside(rdir, ".read.json"))
+    if seen.get("sent") != sent["at"]:
+        seen = {"sent": sent["at"], "at": now(), "by": []}
+    if THREAD not in seen["by"]:
+        write_json(rdir / ".read.json", seen | {"at": now(), "by": [*seen["by"], THREAD]})
+
+
+def not_read_by(rdir: Path, spec: Round, sent: dict[str, Any]) -> list[str]:
+    """The chats of the agents on a shared page that have not read this Send yet."""
+    seen = read_json(inside(rdir, ".read.json"))
+    by = seen["by"] if seen.get("sent") == sent["at"] else []
+    return [t for b in spec["blocks"] if (t := b.get("thread")) and t not in by]
 
 
 def now() -> str:
@@ -754,10 +780,11 @@ def cmd_wait(a: argparse.Namespace) -> int:
             return f"{n} {entry.get('title')}: {entry.get('answer', '–')}{note}\n"
         assert rdir
         # Only a Send of this version counts: not a marker from an older kit, not one for an older version.
-        if not (sent := sent_answer(rdir)) or sent.get("rev") != round_rev(rdir):
-            return None
-        mark_read(rdir, sent)
-        return sent["answer"]
+        if (sent := sent_answer(rdir)) and sent.get("rev") == round_rev(rdir):
+            mark_read(rdir, sent)
+            return sent["answer"]
+        why = closed_because(rdir)
+        return f"no answer on the page – closed: {why}\n" if why else None
 
     end = time.monotonic() + a.timeout if a.timeout else None
     beat = 0.0
@@ -772,6 +799,12 @@ def cmd_wait(a: argparse.Namespace) -> int:
         time.sleep(min(1, left))
     print(text, end="")
     return 0
+
+
+def closed_because(rdir: Path) -> str:
+    """The reason an agent gave with `decide close`, or nothing."""
+    entry = inbox.find_round(inbox_dir(), f"{rdir.parent.name}/{rdir.name}") or {}
+    return entry.get("answer", "") if "closed" in entry else ""
 
 
 LISTENS = 15  # seconds after which a `decide wait` that no longer touches .waiting counts as gone
@@ -829,17 +862,24 @@ def cmd_add(a: argparse.Namespace) -> int:
 
 
 def cmd_close(a: argparse.Namespace) -> int:
-    """Take a line off «For you»: answered in the chat, replaced, or no longer needed."""
+    """Take a line off «For you»: answered in the chat, replaced, or no longer needed. An answer of the human that no
+    agent has read stops it."""
     rdir = round_dir(a.dir)
-    with locked(inbox_dir()):
-        if rdir:
-            entry = inbox.find_round(inbox_dir(), f"{rdir.parent.name}/{rdir.name}")
-        else:
-            entry = inbox.find(inbox_dir(), int(a.dir)) if a.dir.isdigit() else None
-        if not entry:
-            print(f"not in «For you»: {a.dir}", file=sys.stderr)
-            return 2
-        inbox.save(inbox_dir(), {**entry, "closed": now(), "answer": a.why})
+    with locked(rdir) if rdir else contextlib.nullcontext():
+        if rdir and unread(rdir):
+            return 1
+        with locked(inbox_dir()):
+            if rdir:
+                entry = inbox.find_round(inbox_dir(), f"{rdir.parent.name}/{rdir.name}")
+            else:
+                entry = inbox.find(inbox_dir(), int(a.dir)) if a.dir.isdigit() else None
+            if not entry:
+                print(f"not in «For you»: {a.dir}", file=sys.stderr)
+                return 2
+            if not rdir and "closed" in entry and "read" not in entry:
+                print(f"error: the human answered this and no agent has read it. Run: decide wait {entry['n']}")
+                return 1
+            inbox.save(inbox_dir(), {**entry, "closed": now(), "answer": a.why, "read": now()})
     return 0
 
 
@@ -882,7 +922,7 @@ def for_you() -> dict[str, list[dict[str, Any]]]:
             out[{"round": "answer", "ask": "answer"}.get(entry["kind"], entry["kind"])].append(row)
     out["answer"].sort(key=lambda r: (not r.get("urgent"), -r["n"]))
     out["todo"].sort(key=lambda r: (not r.get("urgent"), r.get("by") or "9999", r["n"]))
-    out["done"].sort(key=lambda r: r["ended"], reverse=True)
+    out["done"].sort(key=lambda r: (r["ended"], r["n"]), reverse=True)
     return out
 
 
@@ -1156,6 +1196,8 @@ def page_state(rdir: Path) -> dict[str, Any]:
     spec_bytes = (rdir / "round.json").read_bytes()
     spec, rev, sent = json.loads(spec_bytes), round_rev(rdir, spec_bytes), sent_answer(rdir)
     given = answers(rdir, spec)
+    entry = inbox.find_round(inbox_dir(), f"{rdir.parent.name}/{rdir.name}") or {}
+    missing = not_read_by(rdir, spec, sent) if sent else []
     return {
         "rev": rev,
         "picks": given.picks,
@@ -1166,14 +1208,15 @@ def page_state(rdir: Path) -> dict[str, Any]:
         "signoff": is_signoff(rdir, spec),
         "sent": {
             "at": sent["at"],
-            "read": read_at(rdir, sent),
+            "read": None if missing else read_at(rdir, sent),
             "current": sent["answer"] == answer_text(spec, given),  # nothing changed since
         }
         if sent and sent.get("rev") == rev
         else None,
         "steps": read_json(inside(rdir, ".progress.json")).get("steps", []),
         "listening": listening(rdir),
-        "thread": (inbox.find_round(inbox_dir(), f"{rdir.parent.name}/{rdir.name}") or {}).get("thread", ""),
+        "thread": missing[0] if missing else entry.get("thread", ""),
+        "closed": entry.get("answer") if "closed" in entry else None,
     }
 
 
@@ -1280,8 +1323,8 @@ class Handler(BaseHTTPRequestHandler):
             if not entry or entry["kind"] == "round" or not isinstance(body, dict):
                 return self.send(404, b"not found", "text/plain")
             answer, note = body.get("answer"), body.get("note", entry.get("note", ""))
-            # An old view: it answers what already has an answer, or takes back what an agent has read.
-            if "closed" in entry if answer else "read" in entry:
+            # An old view: it answers what has an answer, or takes back what an agent has read or he has changed since.
+            if "closed" in entry if answer else "read" in entry or body.get("closed") != entry.get("closed"):
                 return self.send(HTTPStatus.CONFLICT, b"this line changed meanwhile", "text/plain")
             allowed = (None, "note", "done") if entry["kind"] == "todo" else (None, "note", *entry.get("options", []))
             if answer not in allowed or not isinstance(note, str) or answer == "note" and not note.strip():
@@ -1333,6 +1376,8 @@ class Handler(BaseHTTPRequestHandler):
             rev = round_rev(rdir, spec_bytes)
             if self.headers.get("X-Round-Rev") != rev:
                 return self.send(HTTPStatus.CONFLICT, b"the round changed - reload the page", "text/plain")
+            if why := closed_because(rdir):
+                return self.send(HTTPStatus.CONFLICT, f"The agent closed this page: {why}".encode(), "text/plain")
             spec = json.loads(spec_bytes)
             given, heads = answers(rdir, spec), block_commits(spec)
             if rest == "done":  # the Send button: `decide wait` prints this snapshot; later autosaves do not count

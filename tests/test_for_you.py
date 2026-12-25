@@ -57,6 +57,10 @@ def tap(n: int, **body: object) -> int:
         return e.code
 
 
+def undo(n: int) -> int:
+    return tap(n, answer=None, closed=cli.inbox.find(cli.inbox_dir(), n)["closed"])
+
+
 def make_round(folder: Path, title: str, questions: int = 1) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     options = [{"name": "Ship it"}, {"name": "Needs changes"}]
@@ -90,12 +94,14 @@ def test_an_answer_in_the_list_goes_to_the_agent_that_asked(kit: Path, decide) -
     assert tap(2, answer="done") == 200
     assert names("answer") == names("todo") == [] and names("done") == ["Charge the iPad", "Update the packages?"]
 
-    assert tap(1, answer=None) == 200  # Undo: the question waits again, with its number and the note
+    assert tap(1, answer=None, closed="an older answer") == 409
+    assert undo(1) == 200  # the question waits again, with its number and the note
     assert names("answer") == ["Update the packages?"]
     assert tap(1, answer="No") == 200
     assert tap(1, answer="Yes") == 409  # another device, which still shows the question
+    assert decide("close", 1) == (1, "error: the human answered this and no agent has read it. Run: decide wait 1\n")
     assert decide("wait", 1) == (0, "1 Update the packages?: No\n  note: After the holidays\n")
-    assert tap(1, answer=None) == 409  # an agent acts on it now
+    assert undo(1) == 409  # an agent acts on it now
     assert decide("add", "others", "Quote from the shop") == (0, "3\n")  # a number is never used twice
 
 
@@ -115,6 +121,22 @@ def test_the_list_follows_a_round_from_check_to_send_and_back(kit: Path, decide)
     assert decide("ls", "--open")[1].splitlines()[1].startswith("   1  Login, second version")  # it kept its number
 
 
+def test_a_closed_page_takes_no_answer_and_an_unread_answer_stops_the_close(kit: Path, decide) -> None:
+    login = make_round(kit / "shop" / "login", "Login")
+    decide("check", login)
+    assert decide("close", login, "--why", "answered in the chat: no")[0] == 0
+    with pytest.raises(urllib.error.HTTPError, match="409"):
+        send(login)
+    assert decide("wait", login) == (0, "no answer on the page – closed: answered in the chat: no\n")
+
+    decide("check", login)  # asked again
+    send(login)
+    (login / "new.txt").write_text("a new picture that he has not seen")
+    code, said = decide("close", login)
+    assert code == 1 and "about the version before your last change" in said and "1 Q0: –" in said
+    assert decide("close", login)[0] == 0  # now an agent has read it
+
+
 def test_agents_that_write_at_the_same_moment_lose_nothing(kit: Path) -> None:
     page = make_round(kit / "shop" / "login", "Login")
 
@@ -130,14 +152,16 @@ def test_agents_that_write_at_the_same_moment_lose_nothing(kit: Path) -> None:
     assert len(cli.read_json(page / ".progress.json")["steps"]) == 8
 
 
-def test_updates_of_one_app_share_a_page_until_it_is_sent(kit: Path, decide, tmp_path: Path) -> None:
+def test_updates_of_one_app_share_a_page_until_it_is_sent(kit: Path, decide, tmp_path: Path, monkeypatch) -> None:
     def put(title: str, **fields: object) -> tuple[int, str]:
         block = {"title": title, "commit": "a" * 40, "question": "Ok?", "why": "Tested.", **fields}
         (tmp_path / "block.json").write_text(json.dumps(block))
         return decide("put", "shop", tmp_path / "block.json", "--name", "Shop")
 
     (tmp_path / "after.svg").write_text('<svg width="9" height="9"/>')
+    monkeypatch.setattr(cli, "THREAD", "chat-1")
     assert put("Faster search")[0] == 0
+    monkeypatch.setattr(cli, "THREAD", "chat-2")
     assert put("New login", visual={"img": "after.svg"})[0] == 0
     (page,) = (p.parent for p in kit.glob("shop/*/round.json"))
     (picture,) = page.glob("*-after.svg")
@@ -145,6 +169,7 @@ def test_updates_of_one_app_share_a_page_until_it_is_sent(kit: Path, decide, tmp
     assert spec["title"] == "Shop: 2 updates ready"
     assert [b["title"] for b in spec["blocks"]] == ["New login", "Faster search"]  # what he sees comes first
 
+    monkeypatch.setattr(cli, "THREAD", "chat-1")
     assert put("Faster search", question="Ok now?")[0] == 0  # a new version of an update replaces the old one
     before = (page / "round.json").read_text()
     (tmp_path / "after.svg").write_text('<svg width="5" height="5"/>')
@@ -153,6 +178,13 @@ def test_updates_of_one_app_share_a_page_until_it_is_sent(kit: Path, decide, tmp
     assert (page / "round.json").read_text() == before and 'width="9"' in picture.read_text()  # nothing changed
 
     send(page)
+    # Two agents wait for this page. It counts as read when both have read it.
+    url = cli.url_for(page) + "state"
+    for thread, missing in (("chat-1", "chat-2"), ("chat-2", None)):
+        monkeypatch.setattr(cli, "THREAD", thread)
+        decide("wait", page)
+        state = json.load(urllib.request.urlopen(url))
+        assert bool(state["sent"]["read"]) is (not missing) and (not missing or state["thread"] == missing)
     assert put("Export")[0] == 0  # the sent page stays as it is
     assert (page / "round.json").read_text() == before and names("answer") == ["Shop: 1 update ready"]
 
@@ -214,12 +246,18 @@ def test_a_tap_and_a_note_in_the_list_survive_a_reload(browser, kit: Path, decid
     page.close()
 
 
-def test_ship_all_stands_only_where_every_line_suggests_the_first_answer(browser, kit: Path, decide) -> None:
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"kind": "info", "body": "x" * 200, "recommend": ""},  # no suggestion
+        {"options": [{"name": "Needs changes"}, {"name": "Ship it"}]},
+        {"options": [{"name": "Ship it"}, {"name": "Ship it on Monday"}]},
+    ],
+)
+def test_ship_all_stands_only_where_a_ships_and_b_does_not(browser, kit: Path, decide, change: dict) -> None:
     signoff = make_round(kit / "shop" / "sign-off", "Shop sign-off", 3)
     spec = json.loads((signoff / "round.json").read_text())
-    del spec["blocks"][1]["recommend"]
-    spec["blocks"][1]["kind"] = "info"
-    spec["blocks"][1]["body"] = "x" * 200
+    spec["blocks"][1] |= change
     (signoff / "round.json").write_text(json.dumps(spec))
     assert decide("check", signoff)[0] == 0
     page = browser.new_page()

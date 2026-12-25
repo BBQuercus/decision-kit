@@ -87,7 +87,7 @@ def test_a_note_survives_a_change_of_the_round_and_a_reload(browser, rdir: Path)
     page.evaluate("flushNote(); saving")
     assert saved(rdir, "notes") == {}  # the old page may not answer the new version
 
-    page.get_by_role("button", name="Load it").click()
+    page.get_by_role("button", name="Reload").click()
     page.wait_for_selector("text=New first")
     page.evaluate("saving")
     assert (saved(rdir, "picks"), saved(rdir, "notes")) == ({"2": "B"}, {"2": "a long dictated note"})
@@ -133,17 +133,23 @@ def test_the_keyboard_answers_and_sends_and_never_deletes_by_accident(browser, r
     page.close()
 
 
-def test_send_waits_for_a_second_tap_if_the_last_save_found_another_answer(browser, rdir: Path) -> None:
+@pytest.mark.parametrize("before_the_tap", [True, False])
+def test_send_waits_for_a_second_tap_if_the_last_save_found_another_answer(browser, rdir, before_the_tap) -> None:
     phone, mac = open_page(browser, rdir), open_page(browser, rdir)
     mac.keyboard.press("a")
     mac.evaluate("saving")
     held = []
     phone.route("**/picks", lambda route: held.append(route))
-    phone.keyboard.press("b")  # the save of this pick is still on its way when he sends
+    phone.keyboard.press("b")  # the save of this pick is still on its way
     phone.evaluate("showReview()")
+    if before_the_tap:
+        held[0].continue_()
+        phone.wait_for_function("picks[1] === 'A'")
+        phone.locator("#review").get_by_text("B · Needs changes").wait_for()  # what the panel still shows
     phone.locator("#review .foot button").click()
-    phone.wait_for_timeout(200)
-    held[0].continue_()
+    if not before_the_tap:
+        phone.wait_for_timeout(200)
+        held[0].continue_()
     phone.get_by_text("new answers from another device").wait_for()
     assert not (rdir / "done.json").exists()
     phone.close(), mac.close()

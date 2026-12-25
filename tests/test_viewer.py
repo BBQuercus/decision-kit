@@ -70,6 +70,7 @@ def test_viewing_variants_keeps_the_frame_and_answer_separate(browser, touch):
         return box["x"], box["y"], box["width"], root.locator(".tabs").bounding_box()["y"]
 
     feed = page.locator("article")
+    page.wait_for_function("[...document.querySelectorAll('article img')].every(i => i.naturalWidth)")
     initial = frame(feed)
     activate(feed.get_by_role("button", name="View B"))
     assert frame(feed) == pytest.approx(initial, abs=1)
@@ -79,6 +80,8 @@ def test_viewing_variants_keeps_the_frame_and_answer_separate(browser, touch):
         page.keyboard.press("f")
     assert viewer.locator(".tabs [aria-pressed=true]").inner_text() == "B"
     mock = viewer.frame_locator("iframe").first
+    page.wait_for_function("[...viewer.querySelectorAll('img')].every(i => i.naturalWidth)")
+    page.evaluate("new Promise(requestAnimationFrame)")  # the frame takes its final size when the pictures are there
     enlarged = frame(viewer)
     field = mock.locator("input")
     field.fill("proo")

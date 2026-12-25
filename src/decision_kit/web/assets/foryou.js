@@ -11,8 +11,10 @@ const ForYou = (() => {
   // What the server does not have yet, by number: { note, answer }. It survives a reload and a time without network.
   const DRAFTS = 'decide:for-you:drafts';
   let drafts = {};
-  try { drafts = JSON.parse(localStorage.getItem(DRAFTS)) || {}; } catch {}
+  const read = () => { try { drafts = JSON.parse(localStorage.getItem(DRAFTS)) || {}; } catch {} };
+  read();
   function keep(n, change) {
+    read(); // another tab can have drafts of its own
     if (change) drafts[n] = { ...drafts[n], ...change }; else delete drafts[n];
     try { localStorage.setItem(DRAFTS, JSON.stringify(drafts)); } catch {}
   }
@@ -136,7 +138,7 @@ const ForYou = (() => {
     option: (n, i) => answer(n, [...data.answer].find(r => r.n === n).options[i]),
     type(n, note) { typed = Date.now(); keep(n, { note }); },
     undo(n) { clearTimeout(waiting.get(n)?.timer); waiting.delete(n); keep(n, { answer: undefined }); draw(); },
-    reopen: n => post(n, { answer: null }).then(load),
+    reopen: n => post(n, { answer: null, closed: data.done.find(r => r.n === n)?.closed }).then(load),
     toggle(n) { if (open.has(n)) open.delete(n); else open.add(n); draw(); },
     note(n) { typed = Date.now(); open.add('note' + n); draw(); document.getElementById('note-' + n)?.focus(); }, // in the tap, so the phone opens its keyboard
     fold(key, isOpen) { if (isOpen) open.add(key); else open.delete(key); },
