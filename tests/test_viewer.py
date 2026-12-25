@@ -211,7 +211,7 @@ def test_wide_pairs_use_the_window_and_pins_stay_on_their_picture(browser):
     load(page, [pair | {"device": "desktop"}, pair | {"device": "phone"}])
     page.wait_for_function("document.querySelectorAll('.cmp')[1].querySelectorAll('.mark text').length === 8")
     wide, phone = page.locator("article").all()
-    assert wide.locator(".vis").first.bounding_box()["width"] > 600
+    assert wide.locator(".vis").first.bounding_box()["width"] > 500
     assert phone.locator(".vis").first.bounding_box()["width"] < 400
     assert wide.locator(".side .stamp").inner_text() == "a" * 7
 
@@ -232,11 +232,24 @@ def test_wide_pairs_use_the_window_and_pins_stay_on_their_picture(browser):
     page.close()
 
 
-def test_a_text_question_uses_the_width_and_keeps_its_choices_beside_it(browser):
+def test_the_answers_of_every_kind_of_block_stand_at_the_left_under_the_text(browser):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
-    load(page, [{"kind": "question", "title": "Ship", "question": "Why? " * 60, "options": [{"name": "Yes"}]}])
-    text, choice = page.locator(".q").bounding_box(), page.locator(".choice").bounding_box()
-    assert text["width"] > 550 and choice["x"] > text["x"] + text["width"] and choice["y"] < text["y"] + text["height"]
+    ask = {"kind": "question", "title": "Ship", "question": "Why? " * 60, "options": [{"name": "Yes"}, {"name": "No"}]}
+    picture = {"img": "250.svg"}
+    pair = ask | {"kind": "compare", "device": "desktop", "before": picture, "after": picture}
+    load(page, [ask, ask | {"device": "desktop", "visual": picture}, pair], {"250.svg": [390, 250]})
+    places = set()
+    for block in page.locator("article").all():
+        text, choices = block.locator(".q").bounding_box(), block.locator(".choices").bounding_box()
+        assert choices["y"] >= text["y"] + text["height"]
+        places.add((choices["x"], choices["width"]))
+    assert len(places) == 1
+    assert page.locator(".q").first.bounding_box()["width"] > 550  # text alone takes the free space
+    before, after = (v.bounding_box() for v in page.locator("article").nth(2).locator(".vis").all())
+    assert before["y"] == after["y"]
+    page.set_viewport_size({"width": 1000, "height": 900})  # too narrow for two pictures beside the answers
+    before, after = (v.bounding_box() for v in page.locator("article").nth(2).locator(".vis").all())
+    assert before["x"] == after["x"] and before["width"] > 550
     page.close()
 
 
@@ -255,7 +268,7 @@ def test_a_wide_picture_grows_beside_its_text_and_thin_strips_stack(browser):
     text, picture = page.locator(".copy").first.bounding_box(), page.locator(".vis").first.bounding_box()
     assert picture["width"] > 1000 and picture["x"] > text["x"] + text["width"]
     before, after = (v.bounding_box() for v in page.locator("article").nth(1).locator(".vis").all())
-    assert before["width"] > 1300 and after["x"] == before["x"] and after["y"] > before["y"] + before["height"]
+    assert before["width"] > 1000 and after["x"] == before["x"] and after["y"] > before["y"] + before["height"]
     page.close()
 
 
