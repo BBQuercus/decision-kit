@@ -2,7 +2,7 @@
 
 A round is a folder $DECIDE_HOME/rounds/<project>/<date>-<slug>/ with round.json (spec: `decide skill`),
 the files it references, picks.json / notes.json (autosaved by the page while the human reviews it) and
-done.json (written when the human taps Send; `decide check` removes it, so every new version waits for a new Send).
+done.json (written when the human taps Send; a new version of the round waits for a new Send).
 
   decide new <project> <slug> [--title T] [--commit C] [--repo PATH]   scaffold a round, print its folder
   decide check <round-dir>                                            validate spec + files, print the URL
@@ -41,7 +41,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from mimetypes import guess_type
 from pathlib import Path
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Any, Literal, NamedTuple, NotRequired, TypedDict
 from urllib.parse import parse_qs, unquote, urlsplit
 
 PKG = Path(__file__).resolve().parent
@@ -52,6 +52,7 @@ PORT = int(os.environ.get("DECIDE_PORT", "8799"))
 BASE_URL = os.environ.get("DECIDE_URL", f"http://localhost:{PORT}/").rstrip("/") + "/"
 NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,80}$")
 TAGS = ("changed", "look", "critique")
+SAVED = ("picks.json", "notes.json", "done.json")  # what the page writes into a round folder
 
 
 # SPEC – round.json. Blocks are numbered by position (1, 2, …), options lettered (A, B, …), marks numbered (1, 2, …).
@@ -129,12 +130,23 @@ def inside(base: Path, rel: str) -> Path | None:
 
 
 def round_rev(rdir: Path, spec: bytes | None = None) -> str:
-    """The version of a round: a hash of round.json (pass the bytes you serve or use) and of .rev, a token that every
-    passing `decide check` renews, so a new screenshot counts too. The page sends it with every write, and done.json
+    """The version of a round: a hash of round.json (pass the bytes you serve or use) and of .rev, which `decide check`
+    renews when any file changed, so a new screenshot counts too. The page sends it with every write, and done.json
     records it, so neither an older tab nor an older Send can answer a newer version."""
     rev = inside(rdir, ".rev")
     spec = rdir.joinpath("round.json").read_bytes() if spec is None else spec
     return hashlib.sha1(spec + (rev.read_bytes() if rev else b"")).hexdigest()[:12]
+
+
+def files_token(rdir: Path) -> str:
+    """Changes when the agent changes any file of the round. What the page saves there does not count."""
+    seen = hashlib.sha1()
+    for path in sorted(rdir.rglob("*")):
+        rel = path.relative_to(rdir)
+        if path.is_file() and not rel.name.startswith(".") and rel.parts[0] not in (*SAVED, "data"):
+            stat = path.stat()
+            seen.update(f"{rel}\0{stat.st_size}\0{stat.st_mtime_ns}\0".encode())
+    return seen.hexdigest()[:16]
 
 
 def round_at(project: str, name: str) -> Path | None:
@@ -255,6 +267,10 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
                 warns.append(f"{where} mark {i}: «{m['text']}» is one word – say what changed")
             if m.get("tag", "changed") not in TAGS:
                 errors.append(f"{where} mark {i}: tag must be changed/look/critique")
+
+    titles = [b.get("title") for b in spec.get("blocks", [])]
+    for title in sorted({t for t in titles if t and titles.count(t) > 1}):
+        errors.append(f"several blocks are named «{title}»: answers belong to a title, so give each its own")
 
     for n, b in enumerate(spec.get("blocks", []), 1):
         where = f"block {n}"
@@ -384,8 +400,16 @@ def cmd_check(a: argparse.Namespace) -> int:
         print(f"error: {e}")
     if errors:
         return 1
-    (rdir / "done.json").unlink(missing_ok=True)  # this version of the round waits for a new Send …
-    write_atomic(rdir / ".rev", os.urandom(8).hex())  # … and open tabs of the old version can no longer answer
+    sent = sent_answer(rdir)
+    if sent and not read_at(rdir, sent):
+        print("error: the human sent this answer and no agent has read it. Act on it, then check again:")
+        print(sent["answer"], end="")
+        mark_read(rdir, sent)
+        return 1
+    token = files_token(rdir)
+    if not (rdir / ".rev").exists() or (rdir / ".rev").read_text() != token:
+        (rdir / "done.json").unlink(missing_ok=True)  # this version of the round waits for a new Send …
+        write_atomic(rdir / ".rev", token)  # … and open tabs of the old version can no longer answer
     print(f"ok – {url_for(rdir)}")
     return 0
 
@@ -393,15 +417,92 @@ def cmd_check(a: argparse.Namespace) -> int:
 def cmd_picks(a: argparse.Namespace) -> int:
     rdir = Path(a.dir).resolve()
     spec: Round = json.loads((rdir / "round.json").read_text())
-    picks = read_json(rdir / "picks.json")
-    for k in changed_picks(rdir, spec, picks):
-        del picks[k]
-    print(answer_text(spec, picks, read_json(rdir / "notes.json")), end="")
+    given = answers(rdir, spec)
+    for k in changed_picks(spec, given):
+        del given.picks[k]
+    print(answer_text(spec, given), end="")
     return 0
 
 
-def answer_text(spec: Round, picks: dict[str, str], notes: dict[str, str]) -> str:
+class Answers(NamedTuple):
+    """The saved answers of a round by block number, and the notes whose block the agent removed, by its title."""
+
+    picks: dict[str, str]
+    notes: dict[str, str]
+    heads: dict[str, str]  # the commit the human saw when they picked
+    lost: dict[str, str]
+
+
+def answers(rdir: Path, spec: Round) -> Answers:
+    """The saved picks and notes, each on the block and the option the human gave it to.
+
+    The page saves by number and letter. An agent may later add, move or rename blocks and options, so .answered.json
+    keeps the title and the option name of each answer. A pick whose block or option is gone counts as open.
+    """
+    picks, notes = (read_json(inside(rdir, name)) for name in ("picks.json", "notes.json"))
+    given = read_json(inside(rdir, ".answered.json"))
+    old_heads = {} if given else read_json(inside(rdir, ".picked-commits.json"))  # written by versions before 0.2
+    titles = [b["title"] for b in spec["blocks"]]
+    out = Answers({}, {}, {}, dict(given.get("lost", {})))
+    for k in sorted({*picks, *notes}, key=int):
+        was, n = given.get(k, {}), int(k)
+        if n > len(titles) or was.get("title", titles[n - 1]) != titles[n - 1]:
+            n = titles.index(was["title"]) + 1 if titles.count(was.get("title")) == 1 else 0
+        if not n:
+            if notes.get(k):
+                out.lost[was.get("title", f"block {k}")] = notes[k]
+            continue
+        if notes.get(k):
+            out.notes[str(n)] = notes[k]
+        names = [o["name"] for o in spec["blocks"][n - 1].get("options", [])]
+        letter = picks.get(k)
+        at = ord(letter) - 65 if letter else -1
+        if letter and "option" in was and names[at : at + 1] != [was["option"]]:
+            at = names.index(was["option"]) if names.count(was["option"]) == 1 else -1
+        if 0 <= at < len(names):
+            out.picks[str(n)] = chr(65 + at)
+            if head := was.get("commit") or old_heads.get(k):
+                out.heads[str(n)] = head
+    return out
+
+
+def save_answers(rdir: Path, spec: Round, given: Answers) -> None:
+    """Write picks.json, notes.json and what each answer belongs to."""
+    by_number = {k: spec["blocks"][int(k) - 1] for k in sorted({*given.picks, *given.notes}, key=int)}
+    record: dict[str, Any] = {k: {"title": b["title"]} for k, b in by_number.items()}
+    for k, letter in given.picks.items():
+        record[k] |= {"option": by_number[k]["options"][ord(letter) - 65]["name"], "commit": given.heads.get(k)}
+    if given.lost:
+        record["lost"] = given.lost
+    for name, state in (("picks.json", given.picks), ("notes.json", given.notes), (".answered.json", record)):
+        ordered = dict(sorted(state.items(), key=lambda kv: int(kv[0]) if kv[0].isdigit() else 1000))
+        write_atomic(rdir / name, json.dumps(ordered, indent=1, ensure_ascii=False) + "\n")
+
+
+def sent_answer(rdir: Path) -> dict[str, Any] | None:
+    """What the human sent last, or None. A marker from a very old kit holds no answer."""
+    sent = read_json(inside(rdir, "done.json"))
+    return sent if "answer" in sent else None
+
+
+def read_at(rdir: Path, sent: dict[str, Any]) -> str | None:
+    """When an agent read this Send, or None."""
+    seen = read_json(inside(rdir, ".read.json"))
+    return seen["at"] if seen.get("sent") == sent["at"] else None
+
+
+def mark_read(rdir: Path, sent: dict[str, Any]) -> None:
+    if not read_at(rdir, sent):
+        write_atomic(rdir / ".read.json", json.dumps({"sent": sent["at"], "at": now()}))
+
+
+def now() -> str:
+    return dt.datetime.now().isoformat(timespec="milliseconds")
+
+
+def answer_text(spec: Round, given: Answers) -> str:
     """One line per block (pick, or – when open), and its note indented below."""
+    picks, notes = given.picks, given.notes
     out = ""
     for n, b in enumerate(spec["blocks"], 1):
         letter, opts = picks.get(str(n)), b.get("options", [])
@@ -412,6 +513,8 @@ def answer_text(spec: Round, picks: dict[str, str], notes: dict[str, str]) -> st
             out += f"{n} {b['title']}: –\n"
         if notes.get(str(n)):
             out += "  note: " + notes[str(n)].strip().replace("\n", "\n        ") + "\n"
+    for title, note in given.lost.items():
+        out += f"(removed block) {title}: –\n  note: " + note.strip().replace("\n", "\n        ") + "\n"
     return out
 
 
@@ -423,12 +526,13 @@ def cmd_wait(a: argparse.Namespace) -> int:
         return 2
     end = time.monotonic() + a.timeout if a.timeout else None
     # Only a Send of this version counts: not a marker from an older kit (no answer), not one for an older version.
-    while (sent := read_json(inside(rdir, "done.json"))).get("rev") != round_rev(rdir) or "answer" not in sent:
+    while not (sent := sent_answer(rdir)) or sent.get("rev") != round_rev(rdir):
         left = end - time.monotonic() if end else 1
         if left <= 0:
             print(f"no Send after {a.timeout:g} s – run decide wait again", file=sys.stderr)
             return 3
         time.sleep(min(1, left))
+    mark_read(rdir, sent)
     print(sent["answer"], end="")
     return 0
 
@@ -628,19 +732,46 @@ def block_commits(spec: Round) -> dict[str, str]:
     }
 
 
-def changed_picks(rdir: Path, spec: Round, picks: dict[str, str]) -> list[str]:
-    """Check the recorded heads against the same spec used to display or send these picks."""
-    reviewed = read_json(inside(rdir, ".picked-commits.json"))
-    return [k for k, head in block_commits(spec).items() if k in picks and reviewed.get(k) and reviewed[k] != head]
+def changed_picks(spec: Round, given: Answers) -> list[str]:
+    """The picks on blocks whose commit is no longer the one the human saw."""
+    return [k for k, head in block_commits(spec).items() if k in given.picks and given.heads.get(k, head) != head]
 
 
 SAVE_LOCK = threading.Lock()  # one read-merge-write of picks.json / notes.json at a time
-PATCH_VALUE = {"picks": re.compile(r"[A-Z]"), "notes": re.compile(r".*", re.S)}
+
+
+def valid_patch(kind: str, patch: object, spec: Round) -> bool:
+    """A patch is {"<block number>": <option letter, or note text>}; null clears."""
+    if not isinstance(patch, dict):
+        return False
+    for k, v in patch.items():
+        if not (re.fullmatch(r"[1-9]\d{0,2}", k) and int(k) <= len(spec["blocks"]) and isinstance(v, str | None)):
+            return False
+        options = len(spec["blocks"][int(k) - 1].get("options", []))
+        if kind == "picks" and v is not None and not (len(v) == 1 and 0 <= ord(v) - 65 < options):
+            return False
+    return True
+
+
+def page_state(rdir: Path) -> dict[str, Any]:
+    """Everything the page shows that can change while it is open, read as one consistent set."""
+    with SAVE_LOCK:
+        spec_bytes = (rdir / "round.json").read_bytes()
+        spec, rev, sent = json.loads(spec_bytes), round_rev(rdir, spec_bytes), sent_answer(rdir)
+        given = answers(rdir, spec)
+        return {
+            "rev": rev,
+            "picks": given.picks,
+            "notes": given.notes,
+            "lost": given.lost,
+            "changed": changed_picks(spec, given),
+            "sent": {"at": sent["at"], "read": read_at(rdir, sent)} if sent and sent.get("rev") == rev else None,
+        }
 
 
 class Handler(BaseHTTPRequestHandler):
     """GET / (round index), /r/<project>/<round>/ (the page), /r/…/<file>, /r/…/diff?a=&b=&by=,
-    /r/…/picks|notes|done, /r/…/sizes (of its pictures); POST /r/…/picks and /r/…/notes (per-block patches),
+    /r/…/state (answers and Send), /r/…/sizes (of its pictures); POST /r/…/picks and /r/…/notes (per-block patches),
     /r/…/done (the Send button), /r/…/data/<name>.json (what an interactive mock saves).
     Every path resolves inside the round folder."""
 
@@ -682,19 +813,11 @@ class Handler(BaseHTTPRequestHandler):
         if rest == "round.json":  # round_dir() made sure it resolves inside the round
             body = (rdir / "round.json").read_bytes()
             return self.send(200, body, "application/json", {"X-Round-Rev": round_rev(rdir, body)})
-        if rest == "picks":
-            with SAVE_LOCK:
-                body = (rdir / "round.json").read_bytes()
-                picks = read_json(inside(rdir, "picks.json"))
-                changed = changed_picks(rdir, json.loads(body), picks)
-                headers = {"X-Changed-Blocks": ",".join(changed), "X-Round-Rev": round_rev(rdir, body)}
-            return self.send(200, json.dumps(picks).encode(), "application/json", headers)
+        if rest == "state":
+            return self.send(200, json.dumps(page_state(rdir)).encode(), "application/json")
         if rest == "sizes":
             sizes = image_sizes(rdir, json.loads((rdir / "round.json").read_bytes()))
             return self.send(200, json.dumps(sizes).encode(), "application/json")
-        if rest in ("notes", "done"):
-            p = inside(rdir, f"{rest}.json")
-            return self.send(200, p.read_bytes() if p else b"{}", "application/json")
         if rest == "diff":
             q = parse_qs(urlsplit(self.path).query)
             fa, fb = (inside(rdir, q.get(k, [""])[0]) for k in ("a", "b"))
@@ -755,15 +878,8 @@ class Handler(BaseHTTPRequestHandler):
             if not self.headers.get("Content-Type", "").startswith("application/json"):
                 raise ValueError("send Content-Type: application/json")
             patch = self.read_body(256_000)
-            ok = PATCH_VALUE.get(rest)
-            if ok and not (
-                isinstance(patch, dict)
-                and all(
-                    re.fullmatch(r"\d{1,3}", k) and (v is None or isinstance(v, str) and ok.fullmatch(v))
-                    for k, v in patch.items()
-                )
-            ):
-                raise ValueError(f'{rest} must be {{"<block number>": <value or null>}}')
+            if not isinstance(patch, dict):
+                raise ValueError("send a JSON object")
         except ValueError as e:
             return self.send(HTTPStatus.BAD_REQUEST, str(e).encode(), "text/plain")
         with SAVE_LOCK:
@@ -773,28 +889,38 @@ class Handler(BaseHTTPRequestHandler):
             rev = round_rev(rdir, spec_bytes)
             if self.headers.get("X-Round-Rev") not in (None, "", rev):
                 return self.send(HTTPStatus.CONFLICT, b"the round changed - reload the page", "text/plain")
+            spec = json.loads(spec_bytes)
+            given, heads = answers(rdir, spec), block_commits(spec)
             if rest == "done":  # the Send button: `decide wait` prints this snapshot; later autosaves do not count
-                picks, notes = read_json(inside(rdir, "picks.json")), read_json(inside(rdir, "notes.json"))
-                spec = json.loads(spec_bytes)
-                if changed_picks(rdir, spec, picks):
+                # The page sends what it shows. An answer from another device that it does not show stops the Send,
+                # and a suggestion never replaces a pick. A page from an older kit sends nothing and must reload.
+                if patch.get("picks") != given.picks or patch.get("notes") != given.notes:
+                    return self.send(HTTPStatus.PRECONDITION_FAILED, b"the answers changed elsewhere", "text/plain")
+                suggested = patch.get("suggested", {})
+                lost = patch.get("lost", {})  # notes typed before the agent removed their block, not saved until now
+                if not (valid_patch("picks", suggested, spec) and isinstance(lost, dict)):
+                    return self.send(HTTPStatus.BAD_REQUEST, b"suggested: {block number: letter}", "text/plain")
+                for k, letter in suggested.items():
+                    given.picks[k], given.heads[k] = letter, heads.get(k, "")
+                given.lost.update({title: str(note) for title, note in lost.items()})
+                if changed_picks(spec, given):
                     return self.send(HTTPStatus.CONFLICT, b"review changed commits before sending", "text/plain")
-                sent = {
-                    "at": dt.datetime.now().isoformat(timespec="seconds"),
-                    "rev": rev,
-                    "answer": answer_text(spec, picks, notes),
-                }
+                save_answers(rdir, spec, given)
+                sent = {"at": now(), "rev": rev, "answer": answer_text(spec, given)}
                 write_atomic(rdir / "done.json", json.dumps(sent, indent=1, ensure_ascii=False) + "\n")
                 return self.send(200, b"sent", "text/plain")
+            if not valid_patch(rest, patch, spec):
+                message = f'{rest} must be {{"<block number>": <value or null>}}'
+                return self.send(HTTPStatus.BAD_REQUEST, message.encode(), "text/plain")
             # A patch touches only its blocks, so two open tabs overwrite each other only on the same block.
-            merged = {**read_json(inside(rdir, f"{rest}.json")), **patch}
-            merged = {k: v for k, v in sorted(merged.items(), key=lambda kv: int(kv[0])) if v and v.strip()}
-            write_atomic(rdir / f"{rest}.json", json.dumps(merged, indent=1, ensure_ascii=False) + "\n")
-            if rest == "picks":
-                heads = block_commits(json.loads(spec_bytes))
-                reviewed = read_json(inside(rdir, ".picked-commits.json"))
-                # Legacy picks have no known head. Only a fresh pick can establish one.
-                commits = {k: heads.get(k) if k in patch else reviewed.get(k) for k in merged}
-                write_atomic(rdir / ".picked-commits.json", json.dumps(commits))
+            kept = given.picks if rest == "picks" else given.notes
+            for k, v in patch.items():
+                kept.pop(k, None)
+                if v and v.strip():
+                    kept[k] = v
+                if rest == "picks":  # a fresh pick is about the head the page shows now
+                    given.heads[k] = heads.get(k, "")
+            save_answers(rdir, spec, given)
         self.send(200, b"saved", "text/plain")
 
     def log_message(self, format: str, *args: Any) -> None:
@@ -819,13 +945,12 @@ def round_summaries(limit: int | None = None) -> list[dict[str, str]]:
     for timestamp, d in sorted(found, reverse=True)[:limit]:
         try:
             spec: Round = json.loads((d / "round.json").read_text())
-            picks = read_json(inside(d, "picks.json"))
-            read_json(inside(d, "notes.json"))  # The page needs all three answer files to load.
-            picked = len(picks) - len(changed_picks(d, spec, picks))
+            given = answers(d, spec)
+            picked = len(given.picks) - len(changed_picks(spec, given))
             decidable = sum(1 for b in spec["blocks"] if b.get("options"))
             when = dt.datetime.fromtimestamp(timestamp)
-            done = read_json(inside(d, "done.json"))
-            sent = " · sent" if "answer" in done and done.get("rev") == round_rev(d) else ""
+            done = sent_answer(d)
+            sent = " · sent" if done and done.get("rev") == round_rev(d) else ""
             title = str(spec.get("title", d.name))
         except (OSError, ValueError, TypeError, AttributeError, KeyError):
             continue  # An unreadable spec or answer file must not hide the rest of the archive.

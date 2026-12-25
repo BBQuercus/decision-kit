@@ -4,14 +4,14 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
+from playwright.sync_api import sync_playwright
 
-playwright = pytest.importorskip("playwright.sync_api")
 APP = Path(__file__).parents[1] / "src/decision_kit/web/app.html"
 
 
 @pytest.fixture(scope="module")
 def browser():
-    with playwright.sync_playwright() as pw:
+    with sync_playwright() as pw:
         with pw.chromium.launch() as chromium:
             yield chromium
 
@@ -31,8 +31,9 @@ def load(page, blocks, sizes=None):
             return route.fulfill(json={"title": "Layouts", "blocks": blocks})
         elif path == "sizes":
             return route.fulfill(json=sizes or {})
-        elif path == "notes":
-            return route.fulfill(json={"1": "Draft"})
+        elif path == "state":
+            state = {"rev": "", "picks": {}, "notes": {"1": "Draft"}, "lost": {}, "changed": [], "sent": None}
+            return route.fulfill(json=state)
         elif path.endswith(".svg"):
             svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="390" height="{path[:-4]}"/>'
             return route.fulfill(body=svg, content_type="image/svg+xml")

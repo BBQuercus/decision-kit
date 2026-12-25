@@ -1,0 +1,109 @@
+"""Browser checks for saving and sending, against the real server: no answer may get lost or change its meaning."""
+
+import json
+import threading
+from collections.abc import Iterator
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from playwright.sync_api import sync_playwright
+
+from decision_kit import cli
+
+SHIP = [{"name": "Ship it"}, {"name": "Needs changes"}]
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_playwright() as pw:
+        with pw.chromium.launch() as chromium:
+            yield chromium
+
+
+@pytest.fixture
+def rdir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A checked sign-off round with three blocks, served at cli.url_for(rdir)."""
+    monkeypatch.setattr(cli, "ROUNDS", tmp_path)
+    folder = tmp_path / "shop" / "sign-off"
+    folder.mkdir(parents=True)
+    write(folder, ["Login", "Export", "Search"])
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), cli.Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    monkeypatch.setattr(cli, "BASE_URL", f"http://127.0.0.1:{httpd.server_address[1]}/")
+    yield folder
+    httpd.shutdown()
+
+
+def write(folder: Path, titles: list[str]) -> None:
+    """What an agent does: write round.json, then run `decide check`."""
+    blocks = [{"kind": "question", "title": t, "question": "Ok?", "recommend": "A", "options": SHIP} for t in titles]
+    spec = {"title": "Sign-off", "project": "shop", "commit": "abc1234", "blocks": blocks}
+    (folder / "round.json").write_text(json.dumps(spec))
+    assert cli.cmd_check(SimpleNamespace(dir=folder)) == 0
+
+
+def open_page(browser, folder: Path):
+    page = browser.new_context().new_page()
+    page.goto(cli.url_for(folder))
+    page.wait_for_selector("article")
+    return page
+
+
+def saved(folder: Path, name: str) -> dict:
+    return cli.read_json(folder / f"{name}.json")
+
+
+def test_an_old_open_page_cannot_overrule_an_answer_from_another_device(browser, rdir: Path) -> None:
+    phone, desktop = open_page(browser, rdir), open_page(browser, rdir)
+    desktop.keyboard.press("b")
+    desktop.locator("summary").first.click()
+    desktop.locator("textarea").first.fill("login still loops")
+    desktop.evaluate("flushNote(); saving")
+
+    phone.keyboard.press("r")
+    phone.get_by_role("button", name="Confirm and send").click()
+    phone.get_by_text("new answers from another device").wait_for()
+    assert phone.locator("#review .rnote").inner_text() == "login still loops"
+    assert not (rdir / "done.json").exists()
+
+    phone.get_by_role("button", name="Confirm and send").click()
+    phone.locator("#review .reply", has_text="Sent ✓").wait_for()
+    assert saved(rdir, "picks") == {"1": "B", "2": "A", "3": "A"}
+    assert "1 Login: B – Needs changes\n  note: login still loops\n2 Export: A" in saved(rdir, "done")["answer"]
+    assert cli.cmd_wait(SimpleNamespace(dir=rdir, timeout=1)) == 0
+    phone.evaluate("sync()")
+    phone.get_by_text("the agent has read it").wait_for()
+
+
+def test_a_note_survives_a_change_of_the_round_and_a_reload(browser, rdir: Path) -> None:
+    page = open_page(browser, rdir)
+    write(rdir, ["New first", "Login", "Export"])  # the agent adds a block above and drops «Search»
+    page.keyboard.press("b")
+    for n, text in [(0, "a long dictated note"), (2, "note on a removed block")]:
+        page.locator("summary").nth(n).click()
+        page.locator("textarea").nth(n).fill(text)
+    page.evaluate("flushNote(); saving")
+    assert saved(rdir, "notes") == {}  # the old page may not answer the new version
+
+    page.get_by_role("button", name="Load it").click()
+    page.wait_for_selector("text=New first")
+    page.evaluate("saving")
+    assert (saved(rdir, "picks"), saved(rdir, "notes")) == ({"2": "B"}, {"2": "a long dictated note"})
+    page.keyboard.press("r")
+    page.get_by_role("button", name="Confirm and send").click()
+    page.locator("#review .reply", has_text="Sent ✓").wait_for()
+    answer = saved(rdir, "done")["answer"]
+    assert "1 New first: A" in answer and "2 Login: B – Needs changes\n  note: a long dictated note" in answer
+    assert "(removed block) Search: –\n  note: note on a removed block" in answer
+
+
+def test_an_answer_given_offline_is_saved_when_the_network_returns(browser, rdir: Path) -> None:
+    page = open_page(browser, rdir)
+    page.context.set_offline(True)
+    page.keyboard.press("b")
+    page.get_by_text("not saved yet").wait_for()
+    page.context.set_offline(False)
+    page.get_by_text("saved ✓").wait_for()
+    assert saved(rdir, "picks") == {"1": "B"}

@@ -4,7 +4,7 @@
 <link rel="manifest" href="../../../assets/manifest.webmanifest"><link rel="apple-touch-icon" href="../../../assets/apple-touch-icon.png">
 <link rel="icon" href="../../../assets/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Decide"><meta name="theme-color" content="#111113">
-<!-- The decision page. Served by `decide serve` for every round folder; reads ./round.json, autosaves ./picks and ./notes. -->
+<!-- The decision page. Served by `decide serve` for every round folder; reads ./round.json and ./state, autosaves ./picks and ./notes. -->
 <style>
 /* Green = picked, amber = recommended (dashed: suggested, not saved yet), red only for «changed» arrows. */
 :root {
@@ -55,6 +55,10 @@ main, .bar { max-width: 1050px; margin: auto; }
   border: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: 12px; pointer-events: none; opacity: 0; }
 .saved.show { opacity: 1; }
 .saved.err { color: white; background: var(--changed); border-color: var(--changed); }
+.news { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px var(--frame);
+  background: var(--ink); color: var(--bg); font-weight: 600; }
+.news[hidden] { display: none; }
+.news button { min-height: 44px; padding: 0 16px; border-radius: 10px; background: var(--bg); color: var(--ink); white-space: nowrap; }
 
 article { scroll-margin-top: var(--header); padding: 22px var(--frame); }
 .by { color: var(--muted); }
@@ -333,7 +337,8 @@ table.tbl { border-collapse: collapse; width: 100%; font: 13px ui-monospace, "SF
   <button disabled onclick="showRounds()">Rounds <kbd>G</kbd></button>
   <button disabled class="help" onclick="showHelp()">Shortcuts <kbd>?</kbd></button>
   <button disabled class="review" onclick="showReview()">Review</button>
-</div><span id="saved" class="saved" role="status"></span></nav>
+</div><div id="news" class="news" role="status" hidden><span></span><button onclick="location.reload()">Load it</button></div>
+<span id="saved" class="saved" role="status"></span></nav>
 <dialog id="viewer" aria-label="Full image"></dialog>
 <dialog id="rounds" aria-label="Switch round">
   <div class="panel-head"><h1>Switch round</h1><button aria-label="Close rounds" onclick="rounds.close()">×</button></div>
@@ -367,7 +372,8 @@ function rich(s) {
 const TAGS = ['changed', 'look', 'critique'], tagOf = m => TAGS.includes(m.tag) ? m.tag : 'changed';
 // A file name from round.json as a URL path: each segment encoded, so spaces, # and ? load the right file.
 const enc = f => String(f).split('/').map(encodeURIComponent).join('/');
-let R, SIZES = {}, REV = '', picksRev, picks = {}, noteText = {}, sentAt = null, cur = 0;
+// `lost` holds notes whose block the agent removed, by the title of the block.
+let R, SIZES = {}, REV = '', picks = {}, noteText = {}, lost = {}, sent = null, cur = 0;
 const changed = new Set();
 const viewer = document.getElementById('viewer'), review = document.getElementById('review');
 const help = document.getElementById('help'), rounds = document.getElementById('rounds');
@@ -399,23 +405,21 @@ function remember() {
 }
 
 // REV protects writes from a tab opened before the agent updated the round.
-Promise.all(['round.json', 'picks', 'notes', 'done', 'sizes'].map(async url => {
+Promise.all(['round.json', 'state', 'sizes'].map(async url => {
   const r = await fetch(url);
   if (url === 'round.json') REV = r.headers.get('X-Round-Rev') || '';
-  if (url === 'picks') {
-    picksRev = r.headers.get('X-Round-Rev');
-    (r.headers.get('X-Changed-Blocks') || '').split(',').filter(Boolean).forEach(k => changed.add(+k));
-  }
   return r.json();
-})).then(([spec, p, nt, dn, sizes]) => {
-  if (picksRev && picksRev !== REV) {
+})).then(([spec, state, sizes]) => {
+  if (state.rev !== REV) {
     document.getElementById('m').innerHTML = '<p>The round changed. <a href="">Reload the round</a></p>';
     return;
   }
-  R = spec; picks = p; noteText = nt; SIZES = sizes; document.title = R.title;
-  sentAt = 'answer' in dn && dn.rev === REV ? dn.at : null;
+  R = spec; SIZES = sizes; document.title = R.title;
+  ({ picks, notes: noteText, lost, sent } = state);
+  state.changed.forEach(k => changed.add(+k));
   R.blocks.forEach(b => { if (b.recommend) b.recommend = String(b.recommend).toUpperCase(); });
   document.querySelector('.bar strong').textContent = R.title;
+  restoreUnsent();
   const blocks = R.blocks.map(block);
   const last = blocks.pop() || '';
   document.getElementById('m').innerHTML = blocks.join('') + '<div class="last">' + last +
@@ -450,11 +454,16 @@ Promise.all(['round.json', 'picks', 'notes', 'done', 'sizes'].map(async url => {
 // Mocks and open questions get no suggestion: there reviewers often pick against the recommendation.
 const isSignoff = () => /sign-?off/i.test(R.title + ' ' + location.pathname);
 const suggest = i => { const b = R.blocks[i]; return !picks[i + 1] && b.recommend && b.options && (b.kind === 'compare' || isSignoff()) ? b.recommend : null; };
-function confirmAll() {
-  const patch = {}; R.blocks.forEach((b, i) => { const s = suggest(i); if (s) patch[i + 1] = picks[i + 1] = s; });
-  Object.keys(patch).forEach(k => updateChoices(k - 1));
-  updateProgress(); renderReview(); return save('picks', patch);
+async function confirmAll() {
+  if (!await refresh()) {
+    const patch = suggestions();
+    Object.assign(picks, patch);
+    Object.keys(patch).forEach(k => updateChoices(k - 1));
+    updateProgress(); save('picks', patch);
+  }
+  renderReview();
 }
+const suggestions = () => Object.fromEntries(R.blocks.map((b, i) => [i + 1, suggest(i)]).filter(([, s]) => s));
 
 // All marks of a block share one numbering (1, 2, …), so «arrow 3» is unique per block.
 const visuals = b => b.kind === 'pick' ? b.options : b.kind === 'compare' ? [b.before, b.after] : b.visuals || (b.visual ? [b.visual] : []);
@@ -1070,10 +1079,12 @@ function renderReview() {
           (changed.has(i + 1) ? '<div class="change">Changed since review</div>' : '') +
           (noteText[i + 1] ? '<div class="rnote">' + esc(noteText[i + 1]) + '</div>' : '') + '</div>';
       }).join('') +
+      Object.entries(lost).map(([title, note]) => '<div class="rev"><span>–</span><b>' + esc(title) + '</b>' +
+        '<div class="rnote">The agent removed this block. Your note goes with your answer: ' + esc(note) + '</div></div>').join('') +
       (open && !signoff ? '<button class="confirm alt" onclick="confirmAll()">Confirm ' + open + ' suggested pick' + (open > 1 ? 's' : '') + '</button>' : '') +
       (outdated >= 0 ? '<button class="confirm" onclick="go(' + outdated + ')">Review changes</button><p>Pick again on changed blocks before sending.</p>' :
-      '<button class="confirm" onclick="sendRound(' + !!signoff + ')">' + (signoff ? 'Confirm and send' : sentAt ? 'Send again' : 'Send to agent') + '</button>' +
-      '<p class="reply muted">' + (sentAt ? 'Sent ✓ ' + esc(sentAt.slice(11, 16)) + ' – the agent has your answer. Changed something? Send again.'
+      '<button class="confirm" onclick="sendRound()">' + (signoff ? 'Confirm and send' : sent ? 'Send again' : 'Send to agent') + '</button>' +
+      '<p class="reply muted">' + (sent ? 'Sent ✓ ' + esc(sent.at.slice(11, 16)) + (sent.read ? ' – the agent has read it.' : ' – not read yet.') + ' Changed something? Send again.'
         : 'Picks and notes save as you go. Tap ' + (signoff ? 'Confirm and send' : 'Send') + ' when you are done – the agent is waiting for it.' +
           (unpicked ? ' ' + unpicked + ' block' + (unpicked > 1 ? 's have' : ' has') + ' no pick yet.' : '')) + '</p>');
 }
@@ -1205,18 +1216,23 @@ rounds.onkeydown = e => {
 };
 
 // Picks and notes save as per-block patches ({"3": "B"}, null clears), one request at a time, so two open tabs
-// overwrite each other only on the same block. A failed patch stays queued and goes out again with the next save.
+// overwrite each other only on the same block. A patch stays in `queued` until the server has it: it goes out again with
+// the next save, when the network returns, and after a reload (localStorage keeps it by block title).
 // Only the latest save sets the status, so «saved ✓» never shows while a newer change is still queued.
 // «saved ✓» fades out after 1.5 s; an error stays until the next good save.
 const queued = { picks: {}, notes: {} }, failed = { picks: false, notes: false };
-const hdrs = () => ({ 'Content-Type': 'application/json', 'X-Round-Rev': REV });
-let stale = false; // the server answered 409: the agent changed the round since this tab loaded it
-const saved = document.getElementById('saved');
+const unsentKey = storageKey + ':unsent';
+const letterAt = letter => letter.charCodeAt(0) - 65;
+const headOf = b => b.commit || b.after?.commit || b.visual?.commit || R.commit || '';
+const post = (url, body, keepalive = false) => fetch(url, { method: 'POST', keepalive, body,
+  headers: { 'Content-Type': 'application/json', 'X-Round-Rev': REV } });
+const saved = document.getElementById('saved'), news = document.getElementById('news');
 let saving = Promise.resolve(), saveSeq = 0, saveTimer = 0;
 // A pending save may finish while a dialog is open, including help above another panel.
 function placeStatus() {
   const host = [rounds, help, review, viewer].find(dialog => dialog.open) || document.getElementById('nav');
   if (saved.parentNode !== host) host.append(saved);
+  if (news.parentNode !== host) host.append(news);
 }
 help.onclose = review.onclose = placeStatus;
 function showStatus(text, cls) {
@@ -1224,36 +1240,131 @@ function showStatus(text, cls) {
   saved.textContent = text; saved.className = 'saved ' + cls;
   placeStatus();
 }
+// The agent changed the round after this tab loaded it. Nothing typed here gets lost: the reload puts it back.
+function roundChanged() {
+  if (!news.hidden) return;
+  news.hidden = false;
+  news.firstElementChild.textContent = 'The agent changed this page. Your answers are kept.';
+  placeStatus();
+}
+function keepUnsent() {
+  const kept = Object.fromEntries(Object.entries(lostUnsent).map(([title, note]) => [title, { note }]));
+  for (const [k, v] of Object.entries(queued.notes)) (kept[R.blocks[k - 1].title] ||= {}).note = v;
+  for (const [k, v] of Object.entries(queued.picks)) {
+    const b = R.blocks[k - 1];
+    (kept[b.title] ||= {}).pick = { letter: v, option: v && b.options[letterAt(v)].name, head: headOf(b) };
+  }
+  try {
+    if (Object.keys(kept).length) localStorage.setItem(unsentKey, JSON.stringify(kept)); else localStorage.removeItem(unsentKey);
+  } catch {}
+}
+// A pick returns only to the option and the commit it was made for. A note always returns.
+const lostUnsent = {};
+function restoreUnsent() {
+  let kept = {};
+  try { kept = JSON.parse(localStorage.getItem(unsentKey)) || {}; } catch {}
+  for (const [title, { note, pick }] of Object.entries(kept)) {
+    const i = R.blocks.findIndex(b => b.title === title), k = i + 1, b = R.blocks[i];
+    if (!b) {
+      if (note) lost[title] = lostUnsent[title] = note;
+      continue;
+    }
+    if (note !== undefined) {
+      const other = noteText[k];
+      queued.notes[k] = noteText[k] = note && other && !note.includes(other) ? other + '\n' + note : note;
+      if (!note) delete noteText[k];
+    }
+    if (pick && pick.head === headOf(b) && (!pick.letter || b.options?.[letterAt(pick.letter)]?.name === pick.option)) {
+      queued.picks[k] = pick.letter;
+      if (pick.letter) picks[k] = pick.letter; else delete picks[k];
+    }
+  }
+  if (Object.keys(kept).length) save('picks', {});
+}
 function save(kind, patch) {
   Object.assign(queued[kind], patch);
+  keepUnsent();
   const n = ++saveSeq;
   if (!saved.classList.contains('err')) showStatus('saving…', 'show'); // a retry keeps the error up until it succeeds
   saving = saving.then(async () => {
     for (const k of ['picks', 'notes']) {
-      const body = queued[k]; if (!Object.keys(body).length) continue;
-      queued[k] = {};
+      const body = { ...queued[k] }; if (!Object.keys(body).length) continue;
       const json = JSON.stringify(body); // keepalive (survives closing the tab) has a 64 KiB budget, so only small patches use it
       try {
-        const r = await fetch(k, { method: 'POST', headers: hdrs(), keepalive: new Blob([json]).size < 60000, body: json });
-        failed[k] = !r.ok; if (r.status === 409) stale = true;
+        const r = await post(k, json, new Blob([json]).size < 60000);
+        failed[k] = !r.ok; if (r.status === 409) roundChanged();
       } catch { failed[k] = true; }
-      if (failed[k]) queued[k] = { ...body, ...queued[k] };
+      if (!failed[k]) for (const key in body) if (queued[k][key] === body[key]) delete queued[k][key];
+      keepUnsent();
     }
     if (n !== saveSeq) return;
-    if (failed.picks || failed.notes) return showStatus(stale ? 'round changed – reload!' : 'not saved!', 'show err');
+    if (failed.picks || failed.notes) return showStatus('not saved yet', 'show err');
     showStatus('saved ✓', 'show'); saveTimer = setTimeout(() => showStatus('saved ✓', ''), 1500);
   });
   return saving;
 }
-// The Send button: save everything, then tell the agent (`decide wait` returns). In a sign-off round it first confirms the suggestions.
-function sendRound(confirm) {
-  flushNote();
-  (confirm ? confirmAll() : save('picks', {})).then(() => {
-    if (failed.picks || failed.notes) throw new Error('not saved');
-    return fetch('done', { method: 'POST', headers: hdrs(), body: '{}' });
-  }).then(r => { if (r.status === 409) stale = true; if (!r.ok) throw new Error('not sent'); return fetch('done'); }).then(r => r.json()).then(d => { sentAt = d.at; renderReview(); })
-    .catch(() => showStatus(stale ? 'round changed – reload!' : 'not sent!', 'show err'));
+// Take over what changed on the server: answers from another device, and whether the agent read the Send.
+// Returns true if the page now shows something else than before. It runs between two saves, never during one.
+function refresh() {
+  const run = saving.then(async () => {
+    const r = await fetch('state');
+    if (!r.ok) throw new Error('no state');
+    const state = await r.json();
+    if (state.rev !== REV) { roundChanged(); return true; }
+    sent = state.sent;
+    let changes = false;
+    R.blocks.forEach((b, i) => {
+      const k = i + 1, note = state.notes[k] || '';
+      if (!(k in queued.picks) && picks[k] !== state.picks[k]) {
+        if (state.picks[k]) picks[k] = state.picks[k]; else delete picks[k];
+        updateChoices(i); changes = true;
+      }
+      if (!(k in queued.notes) && !noteDirty.has(k) && (noteText[k] || '') !== note) {
+        if (note) noteText[k] = note; else delete noteText[k];
+        const field = articles[i].querySelector('textarea');
+        field.value = note; field.closest('details').open = !!note; changes = true;
+      }
+    });
+    if (changes) updateProgress();
+    return changes;
+  });
+  saving = run.catch(() => {});
+  return run;
 }
+function answersChanged() {
+  renderReview();
+  if (news.hidden) showStatus('new answers from another device – check, then send', 'show err');
+}
+// The Send button. The agent gets exactly what this page shows: if another device answered in the meantime, the page
+// shows that answer and waits for a second tap. In a sign-off round, Send also confirms the open suggestions.
+async function sendRound() {
+  flushNote();
+  try {
+    if (await refresh()) return answersChanged();
+    await save('picks', {});
+    if (failed.picks || failed.notes) throw new Error('not saved');
+    const suggested = isSignoff() ? suggestions() : {};
+    const r = await post('done', JSON.stringify({ picks, notes: noteText, suggested, lost: lostUnsent }));
+    if (r.status === 412) return refresh().then(answersChanged);
+    if (r.status === 409) roundChanged();
+    if (!r.ok) throw new Error('not sent');
+    for (const title in lostUnsent) delete lostUnsent[title];
+    keepUnsent();
+    await refresh().catch(() => {});
+    showStatus('sent ✓', 'show'); saveTimer = setTimeout(() => showStatus('sent ✓', ''), 1500);
+  } catch { showStatus('not sent – try again', 'show err'); }
+  renderReview();
+}
+// Keep an open page up to date, and try again what did not reach the server.
+async function sync() {
+  if (!R || document.hidden || !news.hidden) return;
+  if (Object.keys({ ...queued.picks, ...queued.notes }).length) return save('picks', {});
+  const before = JSON.stringify(sent);
+  const changes = await refresh().catch(() => false);
+  if (review.open && (changes || JSON.stringify(sent) !== before)) renderReview();
+}
+for (const event of ['visibilitychange', 'online', 'focus', 'pageshow']) addEventListener(event, sync);
+setInterval(sync, 15000);
 // Notes save 600 ms after the last key, and at once on a block switch or when the page goes away.
 let noteTimer = 0; const noteDirty = new Set();
 function setNote(k, v) {
