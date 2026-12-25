@@ -1,14 +1,18 @@
 """decide – show a human a round of things to look at or decide, and read back what they picked.
 
 A round is a folder $DECIDE_HOME/rounds/<project>/<date>-<slug>/ with round.json (spec: `decide skill`),
-the files it references, picks.json / notes.json (autosaved by the page while the human reviews it) and
-done.json (written when the human taps Send; `decide check` removes it, so every new version waits for a new Send).
+the files it references, .answers.json (autosaved by the page while the human reviews it; picks.json and notes.json are
+readable copies) and done.json (written when the human taps Send; a new version of the round waits for a new Send).
 
   decide new <project> <slug> [--title T] [--commit C] [--repo PATH]   scaffold a round, print its folder
+  decide put <project> <block.json> [--name N]                        add a ready update to the project's sign-off page
   decide check <round-dir>                                            validate spec + files, print the URL
   decide picks <round-dir>                                            print the human's picks and notes
-  decide wait <round-dir> [--timeout S]                               block until the human taps Send, then picks
-  decide ls [project]                                                 list recent rounds with URLs
+  decide wait <round-dir | number> [--timeout S]                      block until the human answers, then print it
+  decide progress <round-dir> <text> [--done]                         tell the page what happens after Send
+  decide add ask|todo|others <title> …                                add a line to «For you», print its number
+  decide close <round-dir | number> [--why W]                         take it off «For you» without an answer
+  decide ls [project] [--open]                                        recent rounds, or what waits for the human
   decide demo                                                         make a demo round with every renderer
   decide skill                                                        print the agent guide (SKILL.md)
   decide shoot <round-dir> --pr N --repo PATH --workflow W --artifact A --baseline-dir D
@@ -16,13 +20,15 @@ done.json (written when the human taps Send; `decide check` removes it, so every
   decide serve [--host H] [--port P]                                  the HTTP server
 
 Environment: DECIDE_HOME (default ~/.decision-kit), DECIDE_PORT (default 8799),
-DECIDE_URL (the URL the human opens, default http://localhost:$DECIDE_PORT/).
-Stdlib only, except `shoot`, which runs Pillow through uv.
+DECIDE_URL (the URL the human opens, default http://localhost:$DECIDE_PORT/), DECIDE_THREAD (a link to the chat of the
+agent that runs `decide`; «For you» and the page show it).
+Stdlib only, except `shoot` and the picture comparison in `check`, which run Pillow through uv.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import difflib
 import hashlib
@@ -35,14 +41,16 @@ import struct
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from mimetypes import guess_type
 from pathlib import Path
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Any, Literal, NamedTuple, NotRequired, TypedDict
 from urllib.parse import parse_qs, unquote, urlsplit
+
+from . import inbox
+from .store import locked, read_json, write_atomic, write_json
 
 PKG = Path(__file__).resolve().parent
 WEB = PKG / "web"
@@ -50,8 +58,10 @@ HOME = Path(os.environ.get("DECIDE_HOME", "~/.decision-kit")).expanduser()
 ROUNDS = HOME / "rounds"
 PORT = int(os.environ.get("DECIDE_PORT", "8799"))
 BASE_URL = os.environ.get("DECIDE_URL", f"http://localhost:{PORT}/").rstrip("/") + "/"
+THREAD = os.environ.get("DECIDE_THREAD", "")
 NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,80}$")
 TAGS = ("changed", "look", "critique")
+SAVED = ("picks.json", "notes.json", "done.json")  # what the page writes into a round folder
 
 
 # SPEC – round.json. Blocks are numbered by position (1, 2, …), options lettered (A, B, …), marks numbered (1, 2, …).
@@ -80,7 +90,14 @@ class Option(Visual, total=False):
     desc: str
 
 
+class Detail(TypedDict, total=False):
+    label: str
+    body: str  # trusted HTML
+    file: str  # or a text file in the round folder
+
+
 class Block(TypedDict):
+    thread: NotRequired[str]  # from `decide put`: the chat of the agent that waits for this block
     kind: Literal["pick", "question", "compare", "info"]
     title: str
     pr: NotRequired[str]
@@ -93,7 +110,10 @@ class Block(TypedDict):
     options: NotRequired[list[Option]]  # pick: each has img/src/file; question/compare/info: plain choices
     before: NotRequired[Visual]  # compare
     after: NotRequired[Visual]  # compare
-    body: NotRequired[str]  # info: trusted HTML
+    body: NotRequired[
+        str
+    ]  # trusted HTML: the content of an info block; with options it opens with a tap, like `details`
+    details: NotRequired[list[Detail]]  # below the answers, each opens with a tap: proof, cases, background
     visual: NotRequired[Visual]  # info / question: optional visual with marks
     visuals: NotRequired[list[Visual]]  # info / question: 2-4 images or mocks, one screen each, behind a View switch
 
@@ -103,23 +123,9 @@ class Round(TypedDict):
     project: str
     commit: str
     repo: NotRequired[str]  # git checkout of the commit; enables the stale-file check
+    minutes: NotRequired[int]  # how long the human needs; without it the kit estimates
+    urgent: NotRequired[bool]  # stands first in «For you»
     blocks: list[Block]
-
-
-def write_atomic(path: Path, text: str) -> None:
-    """Replace a file in one step, so a reader on another server thread never sees half a file."""
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    with os.fdopen(fd, "w") as f:
-        f.write(text)
-    Path(tmp).replace(path)
-
-
-def read_json(path: Path | None) -> dict[str, Any]:
-    """Read a saved state object. Only a missing file means there is no state yet."""
-    state = json.loads(path.read_text()) if path and path.exists() else {}
-    if not isinstance(state, dict):
-        raise ValueError(f"Expected a JSON object in {path}")
-    return state
 
 
 def inside(base: Path, rel: str) -> Path | None:
@@ -129,12 +135,22 @@ def inside(base: Path, rel: str) -> Path | None:
 
 
 def round_rev(rdir: Path, spec: bytes | None = None) -> str:
-    """The version of a round: a hash of round.json (pass the bytes you serve or use) and of .rev, a token that every
-    passing `decide check` renews, so a new screenshot counts too. The page sends it with every write, and done.json
+    """The version of a round: a hash of round.json (pass the bytes you serve or use) and of .rev, which `decide check`
+    renews when any file changed, so a new screenshot counts too. The page sends it with every write, and done.json
     records it, so neither an older tab nor an older Send can answer a newer version."""
     rev = inside(rdir, ".rev")
     spec = rdir.joinpath("round.json").read_bytes() if spec is None else spec
     return hashlib.sha1(spec + (rev.read_bytes() if rev else b"")).hexdigest()[:12]
+
+
+def files_token(rdir: Path) -> str:
+    """Changes when the agent changes any file of the round. What the page saves there does not count."""
+    seen = hashlib.sha1()
+    for path in sorted(rdir.rglob("*")):
+        rel = path.relative_to(rdir)
+        if path.is_file() and not rel.name.startswith(".") and rel.parts[0] not in (*SAVED, "data"):
+            seen.update(f"{rel}\0{hashlib.sha1(path.read_bytes()).hexdigest()}\0".encode())
+    return seen.hexdigest()[:16]
 
 
 def round_at(project: str, name: str) -> Path | None:
@@ -216,6 +232,8 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
         else:
             warns.append(f"repo: commit {spec.get('commit')} not found in {spec['repo']}")
 
+    stale: list[str] = []  # files from before the commit
+
     def visual(where: str, v: Visual, need: bool) -> None:
         keys = [k for k in ("img", "src", "file") if k in v]
         if len(keys) > 1:
@@ -239,7 +257,7 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
                     "crop it, or give each screen its own image in 'visuals'"
                 )
         if commit_time and p.stat().st_mtime < commit_time:
-            warns.append(f"{where}: {name} is older than commit {spec['commit']} – stale?")
+            stale.append(name)
         for i, m in enumerate(v.get("marks", []), 1):
             if keys[0] == "file":
                 if not (isinstance(m.get("line"), int) and m["line"] >= 1):
@@ -256,6 +274,11 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
             if m.get("tag", "changed") not in TAGS:
                 errors.append(f"{where} mark {i}: tag must be changed/look/critique")
 
+    pairs: list[tuple[str, bool, Path, Path]] = []  # before and after pictures, and whether a mark says «changed»
+    titles = [b.get("title") for b in spec.get("blocks", [])]
+    for title in sorted({t for t in titles if t and titles.count(t) > 1}):
+        errors.append(f"several blocks are named «{title}»: answers belong to a title, so give each its own")
+
     # The human reads titles, questions and options without the code or the report beside them.
     files = r"[\w/.-]+\.[a-z]\w{0,7}:\d+"
     finding = rf"\b{re.escape(str(spec.get('project')))}-\d+\b"  # «shop-12», an id from a report
@@ -268,6 +291,9 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
     warn_codes("round", [spec.get("title")])
     for n, b in enumerate(spec.get("blocks", []), 1):
         where = f"block {n}"
+        names = [o.get("name") for o in b.get("options", [])]
+        if len(set(names)) < len(names):
+            errors.append(f"{where}: two options have the same name: an answer belongs to a name")
         kind = b.get("kind")
         if kind not in ("pick", "question", "compare", "info"):
             errors.append(f"{where}: kind must be pick/question/compare/info, got {kind!r}")
@@ -294,8 +320,15 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
                     errors.append(f"{where}: compare needs '{side}'")
                 else:
                     visual(f"{where} {side}", b[side], need=True)
-            if ("file" in b.get("before", {})) != ("file" in b.get("after", {})):
+            old, new = b.get("before", {}), b.get("after", {})
+            if ("file" in old) != ("file" in new):
                 errors.append(f"{where}: before and after must both be text files ('file'), or both visuals")
+            a, z = (inside(rdir, v["img"]) if v.get("img") else None for v in (old, new))
+            if a and z:
+                marked = any(
+                    m.get("tag", "changed") == "changed" for m in [*old.get("marks", []), *new.get("marks", [])]
+                )
+                pairs.append((where, marked, a, z))
         if kind in ("info", "question") and "visual" in b:
             visual(f"{where} visual", b["visual"], need=True)
         if "visuals" in b:
@@ -305,22 +338,77 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
                 visual(f"{where} visual {i}", v, need=True)
                 if "file" in v:
                     errors.append(f"{where} visual {i}: 'visuals' takes 'img' or 'src', not a text file")
-        length = len(plain(b.get("question")))
-        if length > 400:
+        for i, d in enumerate(b.get("details", []), 1):
+            if not d.get("label") or bool(d.get("body")) == bool(d.get("file")):
+                errors.append(f"{where} detail {i}: needs 'label', and 'body' or 'file'")
+            elif d.get("file") and not inside(rdir, d["file"]):
+                errors.append(f"{where} detail {i}: file not found in the round folder: {d['file']}")
+        words = len(visible_text(b).split())
+        if words > 120:
             warns.append(
-                f"{where}: the question has {length} characters – cut it to 400, or move details to an info block"
+                f"{where}: {words} words in view – cut to 120, or move the rest to 'details' (opens with a tap)"
             )
         texts = [b.get(k) for k in ("question", "why", "body")] + [o.get("desc") for o in opts]
         if any(re.search(r"(?i)\b[0-9a-f]{40}\b", plain(t)) for t in texts):
             warns.append(
                 f"{where}: a full commit ID in the text – write 7 characters, the full one belongs in 'commit'"
             )
+        if (
+            n > 1
+            and re.fullmatch(r"(?i)\W*sign-?off\W*", b.get("title") or "")
+            and any(
+                o.get("name", "").lower().startswith("ship")
+                for x in spec["blocks"][: n - 1]
+                for o in x.get("options", [])
+            )
+        ):
+            warns.append(f"{where}: other blocks ask to ship already, so this one can contradict them – drop it")
         read = [b.get(k) for k in ("title", "question", "why")] + [o.get(k) for o in opts for k in ("name", "desc")]
         warn_codes(where, read)
         # A section header («Proposals:», «Part 2») is a page with nothing to see or decide.
         if kind == "info" and not opts and not b.keys() & {"visual", "visuals"} and len(plain(b.get("body"))) < 120:
             warns.append(f"{where}: info block with almost no content – drop it; say it in the next question")
+    if stale:
+        names = ", ".join(sorted(set(stale))[:3]) + (" …" if len(set(stale)) > 3 else "")
+        warns.append(f"older than commit {spec['commit'][:7]}, stale? {names}")
+    for (where, marked, _, _), share in zip(pairs, changed_shares([(a, z) for *_, a, z in pairs]), strict=True):
+        if share == 0 and marked:
+            errors.append(f"{where}: before and after are the same picture, but a mark says «changed»")
+        elif share is not None and 0 < share < 0.5:
+            warns.append(f"{where}: only {share:.2g} % of the picture changed – crop both pictures to that spot")
     return errors, warns
+
+
+def changed_shares(pairs: list[tuple[Path, Path]]) -> list[float | None]:
+    """How much of each picture changed, in %. 0 only for equal pictures, None if it cannot tell. Pillow runs through
+    uv, like in `shoot`."""
+    if not pairs:
+        return []
+    code = """
+import json, sys
+from PIL import Image, ImageChops
+def share(a, z):
+    if open(a, "rb").read() == open(z, "rb").read(): return 0
+    a, z = (Image.open(p).convert("RGBA") for p in (a, z))
+    if a.size != z.size: return 100
+    diff = ImageChops.difference(a, z)
+    if not any(high for _, high in diff.getextrema()): return 0
+    changed = diff.convert("RGB").convert("L").point(lambda v: 255 if v > 8 else 0).histogram()[255]
+    return max(100 * changed / (a.width * a.height), 0.001)
+def safe(pair):
+    try: return share(*pair)
+    except Exception: return None
+print(json.dumps([safe(p) for p in json.loads(sys.argv[1])]))
+"""
+    cmd = ["uv", "run", "-q", "--no-project", "--with", "pillow", "python", "-c", code]
+    try:
+        paths = json.dumps([[str(a), str(z)] for a, z in pairs])
+        done = subprocess.run([*cmd, paths], capture_output=True, text=True, timeout=60)
+        if done.returncode == 0:
+            return json.loads(done.stdout)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return [None] * len(pairs)
 
 
 TOKEN = re.compile(r"\n|[^\S\n]+|\w+|[^\w\s]")
@@ -387,65 +475,497 @@ def cmd_new(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_put(a: argparse.Namespace) -> int:
+    """Add a block to the open sign-off page of a project, or replace the block with the same title.
+
+    Several agents finish updates of one app on the same day. They all put theirs on one page, so the human says yes one
+    time. After Send the page is closed, and the next update starts a new one. The files that the block names lie beside
+    the block file; they are copied into the round.
+    """
+    source = Path(a.block).resolve()
+    block: Block = json.loads(source.read_text())
+    if not NAME.match(a.project) or not block.get("title") or not block.get("commit"):
+        print("put needs a project, and a block with 'title' and 'commit' (the full head it ships)", file=sys.stderr)
+        return 2
+    block.setdefault("kind", "compare" if "before" in block else "question")
+    block.setdefault("options", [{"name": "Ship it"}, {"name": "Needs changes"}])
+    block.setdefault("recommend", "A")
+    if THREAD:
+        block["thread"] = THREAD
+    files = own_files(block, source.parent)
+    base = ROUNDS / a.project
+    with locked(base):
+        while True:
+            rdir = next((d for d in sorted(base.glob("*-updates-sign-off*"), reverse=True) if is_open(d)), None)
+            if not rdir:
+                stem = f"{dt.date.today().isoformat()}-updates-sign-off"
+                rdir = next(d for n in range(1, 100) if not (d := base / (f"{stem}-{n}" if n > 1 else stem)).exists())
+            text = with_block(rdir, block, a.name or "", a.project)
+            # Check a copy first: a faulty block must not change the page that the human may have open.
+            with tempfile.TemporaryDirectory() as tmp:
+                copy = Path(tmp) / rdir.name
+                shutil.copytree(rdir, copy) if rdir.exists() else copy.mkdir()
+                for name, path in files.items():
+                    shutil.copyfile(path, copy / name)
+                (copy / "round.json").write_text(text)
+                if print_check(copy):
+                    return 1
+            with locked(rdir):
+                if (rdir / "round.json").exists() and not is_open(rdir):
+                    continue  # the human sent the page during the check, so this update starts a new one
+                for name, path in files.items():
+                    if not (rdir / name).exists():  # the name holds the content; a page may load the file right now
+                        shutil.copyfile(path, rdir / f".{name}.tmp")
+                        (rdir / f".{name}.tmp").replace(rdir / name)
+                write_atomic(rdir / "round.json", text)
+                publish(rdir)
+            list_round(rdir)
+            print(f"ok – {url_for(rdir)}")
+            return 0
+
+
+def own_files(block: Block, folder: Path) -> dict[str, Path]:
+    """Give each file of a block a name of its own in the shared round, and return {new name: the file}. The name holds
+    the content, so a new picture never replaces the one that an open page shows."""
+    files: dict[str, Path] = {}
+    sides = [block.get(k, {}) for k in ("before", "after", "visual")]
+    for part in (*sides, *block["options"], *block.get("visuals", []), *block.get("details", [])):
+        for key in ("img", "src", "file"):
+            if (name := part.get(key)) and (path := folder / name).is_file():  # type: ignore[attr-defined]
+                new = f"{hashlib.sha1(path.read_bytes()).hexdigest()[:10]}-{path.name}"
+                files[new] = path
+                part[key] = new  # type: ignore[index]
+    return files
+
+
+def with_block(rdir: Path, block: Block, name: str, project: str) -> str:
+    """round.json of a shared sign-off page with this block added, or in place of the one with the same title."""
+    path = rdir / "round.json"
+    spec: Round = {"title": "", "project": project, "commit": "", "blocks": []}
+    if path.exists():
+        spec = json.loads(path.read_text())
+    spec["blocks"] = [b for b in spec["blocks"] if b["title"] != block["title"]] + [block]
+    spec["blocks"].sort(key=lambda b: not b.keys() & {"before", "visual", "visuals"})  # what he sees comes first
+    count = len(spec["blocks"])
+    spec["title"] = f"{name or spec['title'].split(':')[0] or project}: {count} update{'s' if count > 1 else ''} ready"
+    return json.dumps(spec, indent=2, ensure_ascii=False) + "\n"
+
+
+def is_open(rdir: Path) -> bool:
+    """Does this round still wait for the human?"""
+    if not (rdir / "round.json").is_file():
+        return False
+    sent, entry = sent_answer(rdir), inbox.find_round(inbox_dir(), f"{rdir.parent.name}/{rdir.name}")
+    return not (sent and sent.get("rev") == round_rev(rdir)) and "closed" not in (entry or {})
+
+
 def cmd_check(a: argparse.Namespace) -> int:
     rdir = Path(a.dir).resolve()
-    errors, warns = check_round(rdir)
-    for w in warns:
-        print(f"warn: {w}")
-    for e in errors:
-        print(f"error: {e}")
-    if errors:
+    if print_check(rdir):
         return 1
-    (rdir / "done.json").unlink(missing_ok=True)  # this version of the round waits for a new Send …
-    write_atomic(rdir / ".rev", os.urandom(8).hex())  # … and open tabs of the old version can no longer answer
+    with locked(rdir):
+        if unread(rdir):
+            return 1
+        publish(rdir)
+    list_round(rdir)
     print(f"ok – {url_for(rdir)}")
     return 0
+
+
+def unread(rdir: Path) -> bool:
+    """Print an answer that the human sent and that no agent has read. The caller holds the lock of the round."""
+    sent = sent_answer(rdir)
+    if not sent or read_at(rdir, sent):
+        return False
+    files = inside(rdir, ".files")
+    same = sent.get("rev") == round_rev(rdir) and (not files or files.read_text() == files_token(rdir))
+    old = "" if same else " It is about the version before your last change."
+    print(f"error: the human sent this answer and no agent has read it.{old} Act on it, then run this again:")
+    print(sent["answer"], end="")
+    mark_read(rdir, sent)
+    return True
+
+
+def print_check(rdir: Path) -> bool:
+    """Print what is wrong with a round. True if it has errors."""
+    errors, warns = check_round(rdir)
+    print("".join([*(f"warn: {w}\n" for w in warns), *(f"error: {e}\n" for e in errors)]), end="")
+    return bool(errors)
+
+
+def publish(rdir: Path) -> None:
+    """Make the present files the version that the human answers. The caller holds the lock of the round."""
+    token = files_token(rdir)
+    if not (rdir / ".files").exists() or (rdir / ".files").read_text() != token:
+        (rdir / "done.json").unlink(missing_ok=True)  # this version of the round waits for a new Send …
+        write_atomic(rdir / ".rev", os.urandom(8).hex())  # … and open tabs of the old one can no longer answer
+        write_atomic(rdir / ".files", token)
+        (rdir / ".progress.json").unlink(missing_ok=True)
 
 
 def cmd_picks(a: argparse.Namespace) -> int:
     rdir = Path(a.dir).resolve()
     spec: Round = json.loads((rdir / "round.json").read_text())
-    picks = read_json(rdir / "picks.json")
-    for k in changed_picks(rdir, spec, picks):
-        del picks[k]
-    print(answer_text(spec, picks, read_json(rdir / "notes.json")), end="")
+    given = answers(rdir, spec)
+    for k in changed_picks(spec, given):
+        del given.picks[k]
+    print(answer_text(spec, given), end="")
     return 0
 
 
-def answer_text(spec: Round, picks: dict[str, str], notes: dict[str, str]) -> str:
+class Answers(NamedTuple):
+    """The saved answers of a round by block number, and the notes whose block the agent removed, by its title."""
+
+    picks: dict[str, str]
+    notes: dict[str, str]
+    heads: dict[str, str]  # the commit the human saw when they picked
+    lost: dict[str, str]
+
+
+def saved_answers(rdir: Path) -> dict[str, Any]:
+    """.answers.json: per block number {title, option, commit, pick, note}, and `lost` notes by title.
+
+    One file, so a save that stops half-way cannot mix two states. A round answered before version 0.2 has only
+    picks.json, notes.json and .picked-commits.json, without titles (see adopt_old_answers).
+    """
+    if saved := read_json(inside(rdir, ".answers.json")):
+        return saved
+    old = {k: read_json(inside(rdir, f)) for k, f in (("pick", "picks.json"), ("note", "notes.json"))}
+    heads = read_json(inside(rdir, ".picked-commits.json"))
+    return {
+        k: {"pick": old["pick"].get(k), "note": old["note"].get(k), "commit": heads.get(k)}
+        for k in {*old["pick"], *old["note"]}
+    }
+
+
+def answers(rdir: Path, spec: Round) -> Answers:
+    """The saved picks and notes, each on the block and the option the human gave it to.
+
+    An agent may add, move or rename blocks and options after the human answered. So an answer belongs to the title of
+    its block and the name of its option, not to a number. A pick whose block or option is gone counts as open.
+    """
+    saved = saved_answers(rdir)
+    titles = [b["title"] for b in spec["blocks"]]
+    out = Answers({}, {}, {}, dict(saved.pop("lost", {})))
+    for k, was in sorted(saved.items(), key=lambda kv: int(kv[0])):
+        n, title = int(k), was.get("title")
+        if n > len(titles) or title not in (None, titles[n - 1]):
+            n = titles.index(title) + 1 if titles.count(title) == 1 else 0
+        if not n:
+            if was.get("note"):
+                out.lost[title or f"block {k}"] = was["note"]
+            continue
+        if was.get("note"):
+            out.notes[str(n)] = was["note"]
+        names = [o["name"] for o in spec["blocks"][n - 1].get("options", [])]
+        at = ord(was["pick"]) - 65 if was.get("pick") else -1
+        if at >= 0 and "option" in was and names[at : at + 1] != [was["option"]]:
+            at = names.index(was["option"]) if names.count(was["option"]) == 1 else -1
+        if 0 <= at < len(names):
+            out.picks[str(n)] = chr(65 + at)
+            if was.get("commit"):
+                out.heads[str(n)] = was["commit"]
+    return out
+
+
+def save_answers(rdir: Path, spec: Round, given: Answers) -> None:
+    """Write .answers.json, then picks.json and notes.json as copies for agents that read the folder."""
+    saved: dict[str, Any] = {}
+    for n, b in enumerate(spec["blocks"], 1):
+        k, one = str(n), {"title": b["title"]}
+        if letter := given.picks.get(k):
+            one |= {"pick": letter, "option": b["options"][ord(letter) - 65]["name"], "commit": given.heads.get(k, "")}
+        if note := given.notes.get(k):
+            one["note"] = note
+        if len(one) > 1:
+            saved[k] = one
+    for name, state in (
+        (".answers.json", saved | {"lost": given.lost}),
+        ("picks.json", {k: v["pick"] for k, v in saved.items() if "pick" in v}),
+        ("notes.json", {k: v["note"] for k, v in saved.items() if "note" in v}),
+    ):
+        write_json(rdir / name, state)
+
+
+def adopt_old_answers() -> None:
+    """Once per round from before version 0.2: note which titles its answers belong to, and which files were sent.
+    Later an agent can change the round, and then nobody could tell."""
+    for path in ROUNDS.glob("*/*/round.json"):
+        rdir = path.parent
+        try:
+            if sent_answer(rdir) and not (rdir / ".files").exists():
+                write_atomic(rdir / ".files", files_token(rdir))
+            if not (rdir / ".answers.json").exists() and saved_answers(rdir):
+                spec: Round = json.loads(path.read_text())
+                save_answers(rdir, spec, answers(rdir, spec))
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            continue  # a broken old round
+
+
+def sent_answer(rdir: Path) -> dict[str, Any] | None:
+    """What the human sent last, or None. A marker from a very old kit holds no answer."""
+    sent = read_json(inside(rdir, "done.json"))
+    return sent if "answer" in sent else None
+
+
+def read_at(rdir: Path, sent: dict[str, Any]) -> str | None:
+    """When an agent read this Send, or None."""
+    seen = read_json(inside(rdir, ".read.json"))
+    return seen["at"] if seen.get("sent") == sent["at"] else None
+
+
+def mark_read(rdir: Path, sent: dict[str, Any]) -> None:
+    """Note that this agent has the Send. The caller holds the lock of the round."""
+    seen = read_json(inside(rdir, ".read.json"))
+    if seen.get("sent") != sent["at"]:
+        seen = {"sent": sent["at"], "at": now(), "by": []}
+    if THREAD not in seen["by"]:
+        write_json(rdir / ".read.json", seen | {"at": now(), "by": [*seen["by"], THREAD]})
+
+
+def not_read_by(rdir: Path, spec: Round, sent: dict[str, Any]) -> list[str]:
+    """The chats of the agents on a shared page that have not read this Send yet."""
+    seen = read_json(inside(rdir, ".read.json"))
+    by = seen["by"] if seen.get("sent") == sent["at"] else []
+    return [t for b in spec["blocks"] if (t := b.get("thread")) and t not in by]
+
+
+def now() -> str:
+    return dt.datetime.now().isoformat(timespec="milliseconds")
+
+
+def answer_text(spec: Round, given: Answers) -> str:
     """One line per block (pick, or – when open), and its note indented below."""
+    picks, notes = given.picks, given.notes
     out = ""
     for n, b in enumerate(spec["blocks"], 1):
         letter, opts = picks.get(str(n)), b.get("options", [])
         if letter and 0 <= ord(letter) - 65 < len(opts):
             star = " (★ recommended)" if (b.get("recommend") or "").upper() == letter else ""
-            out += f"{n} {b['title']}: {letter} – {opts[ord(letter) - 65]['name']}{star}\n"
+            head = f" @ {given.heads[str(n)][:7]}" if b.get("commit") and given.heads.get(str(n)) else ""
+            out += f"{n} {b['title']}: {letter} – {opts[ord(letter) - 65]['name']}{star}{head}\n"
         elif opts or notes.get(str(n)):
             out += f"{n} {b['title']}: –\n"
         if notes.get(str(n)):
             out += "  note: " + notes[str(n)].strip().replace("\n", "\n        ") + "\n"
+    for title, note in given.lost.items():
+        out += f"(removed block) {title}: –\n  note: " + note.strip().replace("\n", "\n        ") + "\n"
     return out
 
 
+def round_dir(name: str) -> Path | None:
+    """The folder of a round, from the path or the number in «For you» that an agent typed."""
+    entry = inbox.find(inbox_dir(), int(name)) if name.isdigit() else None
+    rdir = (ROUNDS / entry["path"] if entry and "path" in entry else Path(name)).resolve()
+    return rdir if (rdir / "round.json").is_file() else None
+
+
 def cmd_wait(a: argparse.Namespace) -> int:
-    """Block until the human taps Send on the page, then print the answer as it was sent (done.json's `answer`)."""
-    rdir = Path(a.dir).resolve()
-    if not (rdir / "round.json").is_file():
-        print(f"not a round folder: {rdir}", file=sys.stderr)
+    """Block until the human answers, then print the answer: a round as it was sent, or an entry of «For you»."""
+    rdir = round_dir(str(a.dir))
+    n = int(a.dir) if not rdir and str(a.dir).isdigit() else 0
+    if not (rdir or n and inbox.find(inbox_dir(), n)):
+        print(f"not a round folder or a number in «For you»: {a.dir}", file=sys.stderr)
         return 2
+    if rdir:
+        list_round(rdir, again=False)  # a round from before version 0.2 has no number yet
+
+    def answer() -> str | None:
+        if n:
+            with locked(inbox_dir()):
+                entry = inbox.find(inbox_dir(), n)
+                if not entry or "closed" not in entry:
+                    return None
+                inbox.save(inbox_dir(), {**entry, "read": now()})  # from now on the human cannot take it back
+            note = f"\n  note: {entry['note']}" if entry.get("note") else ""
+            return f"{n} {entry.get('title')}: {entry.get('answer', '–')}{note}\n"
+        assert rdir
+        # Only a Send of this version counts: not a marker from an older kit, not one for an older version.
+        if (sent := sent_answer(rdir)) and sent.get("rev") == round_rev(rdir):
+            with locked(rdir):  # several agents can wait for this page and read the Send at the same moment
+                mark_read(rdir, sent)
+            return sent["answer"]
+        why = closed_because(rdir)
+        return f"no answer on the page – closed: {why}\n" if why else None
+
     end = time.monotonic() + a.timeout if a.timeout else None
-    # Only a Send of this version counts: not a marker from an older kit (no answer), not one for an older version.
-    while (sent := read_json(inside(rdir, "done.json"))).get("rev") != round_rev(rdir) or "answer" not in sent:
+    beat = 0.0
+    while (text := answer()) is None:
+        if rdir and time.monotonic() >= beat:  # the page says whether an agent listens
+            (rdir / ".waiting").touch()
+            beat = time.monotonic() + LISTENS / 3
         left = end - time.monotonic() if end else 1
         if left <= 0:
-            print(f"no Send after {a.timeout:g} s – run decide wait again", file=sys.stderr)
+            print(f"no answer after {a.timeout:g} s – run decide wait again", file=sys.stderr)
             return 3
         time.sleep(min(1, left))
-    print(sent["answer"], end="")
+    print(text, end="")
     return 0
 
 
+def closed_because(rdir: Path) -> str:
+    """The reason an agent gave with `decide close`, or nothing."""
+    entry = inbox.find_round(inbox_dir(), f"{rdir.parent.name}/{rdir.name}") or {}
+    return entry.get("answer", "") if "closed" in entry else ""
+
+
+LISTENS = 15  # seconds after which a `decide wait` that no longer touches .waiting counts as gone
+
+
+def listening(rdir: Path) -> bool:
+    beat = inside(rdir, ".waiting")
+    return bool(beat) and time.time() - beat.stat().st_mtime < LISTENS
+
+
+def cmd_progress(a: argparse.Namespace) -> int:
+    """Add a step to the page of a sent round, such as «Going live now». The last step runs until --done or the next."""
+    rdir = round_dir(a.dir)
+    if not rdir:
+        print(f"not a round folder: {a.dir}", file=sys.stderr)
+        return 2
+    with locked(rdir):
+        steps = read_json(inside(rdir, ".progress.json")).get("steps", [])
+        steps = [s for s in steps if s["text"] != a.text] + [{"at": now(), "text": a.text, "done": a.done}]
+        write_json(rdir / ".progress.json", {"steps": steps})
+    return 0
+
+
+def inbox_dir() -> Path:
+    return ROUNDS / ".inbox"
+
+
+def list_round(rdir: Path, again: bool = True) -> None:
+    """Give a round its number in «For you». With `again`, a closed round waits again."""
+    try:
+        path = rdir.resolve().relative_to(ROUNDS.resolve()).as_posix()
+    except ValueError:
+        return  # a round outside the rounds folder has no page
+    with locked(inbox_dir()):
+        entry = inbox.find_round(inbox_dir(), path)
+        if not entry:
+            inbox.add(inbox_dir(), "round", now(), path=path, thread=THREAD)
+        elif again and ("closed" in entry or THREAD and entry.get("thread") != THREAD):
+            kept = {k: v for k, v in entry.items() if k not in ("closed", "answer")}
+            inbox.save(inbox_dir(), kept | ({"thread": THREAD} if THREAD else {}))  # type: ignore[arg-type]
+
+
+def cmd_add(a: argparse.Namespace) -> int:
+    options = a.option or (["Yes", "No"] if a.kind == "ask" else None)
+    if a.recommend and a.recommend not in (options or []):
+        print(f"--recommend must be one of: {', '.join(options or [])}", file=sys.stderr)
+        return 2
+    if a.by and not re.fullmatch(r"\d{4}-\d\d-\d\d", a.by):
+        print("--by takes a day: YYYY-MM-DD", file=sys.stderr)
+        return 2
+    fields = {k: getattr(a, k) for k in ("title", "detail", "link", "where", "minutes", "by", "urgent", "recommend")}
+    with locked(inbox_dir()):
+        print(inbox.add(inbox_dir(), a.kind, now(), options=options, thread=THREAD, **fields)["n"])
+    return 0
+
+
+def cmd_close(a: argparse.Namespace) -> int:
+    """Take a line off «For you»: answered in the chat, replaced, or no longer needed. An answer of the human that no
+    agent has read stops it."""
+    rdir = round_dir(a.dir)
+    with locked(rdir) if rdir else contextlib.nullcontext():
+        if rdir and unread(rdir):
+            return 1
+        with locked(inbox_dir()):
+            if rdir:
+                entry = inbox.find_round(inbox_dir(), f"{rdir.parent.name}/{rdir.name}")
+            else:
+                entry = inbox.find(inbox_dir(), int(a.dir)) if a.dir.isdigit() else None
+            if not entry:
+                print(f"not in «For you»: {a.dir}", file=sys.stderr)
+                return 2
+            if not rdir and "closed" in entry and "read" not in entry:
+                print(f"error: the human answered this and no agent has read it. Run: decide wait {entry['n']}")
+                return 1
+            inbox.save(inbox_dir(), {**entry, "closed": now(), "answer": a.why, "read": now()})
+    return 0
+
+
+def minutes_for(spec: Round) -> int:
+    """About how long the human needs: 200 words a minute, and 15 seconds for each decision."""
+    if spec.get("minutes"):
+        return spec["minutes"]
+    words = sum(len(visible_text(b).split()) for b in spec["blocks"])
+    return max(1, round(words / 200 + sum(1 for b in spec["blocks"] if b.get("options")) / 4))
+
+
+def visible_text(b: Block) -> str:
+    """The words of a block that the human sees without opening anything."""
+    parts = [b.get("title"), b.get("question"), b.get("why"), None if b.get("options") else b.get("body")]
+    return " ".join(
+        plain(p) for p in [*parts, *(t for o in b.get("options", []) for t in (o.get("name"), o.get("desc")))]
+    )
+
+
+def for_you() -> dict[str, list[dict[str, Any]]]:
+    """The «For you» list: what waits for the human, what waits for others, and what was done today."""
+    out: dict[str, list[dict[str, Any]]] = {"answer": [], "todo": [], "others": [], "done": []}
+    today = dt.date.today().isoformat()
+    for entry in inbox.entries(inbox_dir()):
+        row: dict[str, Any] = {**entry}
+        if entry.get("closed", "9") < today:
+            continue
+        if entry["kind"] == "round":
+            try:
+                if (sent := sent_answer(ROUNDS / entry["path"])) and sent["at"] < today:
+                    continue
+                row |= round_row(entry["path"])
+            except (OSError, ValueError, TypeError, AttributeError, KeyError):
+                continue  # A deleted or broken round must not hide the rest of the list.
+        ended = entry.get("closed") or row.get("sent")
+        if ended:
+            if ended >= today:
+                out["done"].append(row | {"ended": ended})
+        else:
+            out[{"round": "answer", "ask": "answer"}.get(entry["kind"], entry["kind"])].append(row)
+    out["answer"].sort(key=lambda r: (not r.get("urgent"), -r["n"]))
+    out["todo"].sort(key=lambda r: (not r.get("urgent"), r.get("by") or "9999", r["n"]))
+    out["done"].sort(key=lambda r: (r["ended"], r["n"]), reverse=True)
+    return out
+
+
+def round_row(path: str) -> dict[str, Any]:
+    project, name = path.split("/")
+    rdir = round_at(project, name)
+    if not rdir:
+        raise ValueError(path)
+    spec: Round = json.loads((rdir / "round.json").read_text())
+    given, sent = answers(rdir, spec), sent_answer(rdir)
+    steps = read_json(inside(rdir, ".progress.json")).get("steps", [])
+    is_sent = sent and sent.get("rev") == round_rev(rdir)
+    return {
+        "title": spec["title"],
+        "project": spec["project"],
+        "url": f"r/{path}/",
+        "questions": sum(1 for b in spec["blocks"] if b.get("options")),
+        "picked": len(given.picks) - len(changed_picks(spec, given)),
+        "minutes": minutes_for(spec),
+        "urgent": spec.get("urgent", False),
+        "sent": sent["at"] if sent and is_sent else None,
+        "step": steps[-1] if steps and is_sent else None,
+    }
+
+
+def print_open() -> None:
+    """`decide ls --open`: what an agent needs to tell the human what waits, without a page."""
+    rows = for_you()
+    for heading, key in (("Answer", "answer"), ("Do by hand", "todo"), ("Waiting for others", "others")):
+        if rows[key]:
+            print(f"{heading} ({len(rows[key])})")
+        for r in rows[key]:
+            more = [f"{r['picked']}/{r['questions']} picked, not sent" if r.get("picked") else "", r.get("where", "")]
+            more += [f"by {r['by']}" if r.get("by") else "", f"{BASE_URL}{r['url']}" if r.get("url") else ""]
+            print(" · ".join([f"{r['n']:>4}  {r['title']}", *(m for m in more if m)]))
+
+
 def cmd_ls(a: argparse.Namespace) -> int:
+    if a.open:
+        print_open()
+        return 0
     base = ROUNDS / a.project if a.project else ROUNDS
     dirs = sorted((p.parent for p in base.glob("**/round.json")), key=lambda p: p.stat().st_mtime, reverse=True)
     for d in dirs[: a.n]:
@@ -640,19 +1160,72 @@ def block_commits(spec: Round) -> dict[str, str]:
     }
 
 
-def changed_picks(rdir: Path, spec: Round, picks: dict[str, str]) -> list[str]:
-    """Check the recorded heads against the same spec used to display or send these picks."""
-    reviewed = read_json(inside(rdir, ".picked-commits.json"))
-    return [k for k, head in block_commits(spec).items() if k in picks and reviewed.get(k) and reviewed[k] != head]
+def changed_picks(spec: Round, given: Answers) -> list[str]:
+    """The picks on blocks whose commit is no longer the one the human saw."""
+    return [k for k, head in block_commits(spec).items() if k in given.picks and given.heads.get(k, head) != head]
 
 
-SAVE_LOCK = threading.Lock()  # one read-merge-write of picks.json / notes.json at a time
-PATCH_VALUE = {"picks": re.compile(r"[A-Z]"), "notes": re.compile(r".*", re.S)}
+def valid_patch(kind: str, patch: object, spec: Round) -> bool:
+    """A patch is {"<block number>": <option letter, or note text>}; null clears."""
+    if not isinstance(patch, dict):
+        return False
+    for k, v in patch.items():
+        if not (re.fullmatch(r"[1-9]\d{0,2}", k) and int(k) <= len(spec["blocks"]) and isinstance(v, str | None)):
+            return False
+        options = len(spec["blocks"][int(k) - 1].get("options", []))
+        if kind == "picks" and v is not None and not (len(v) == 1 and 0 <= ord(v) - 65 < options):
+            return False
+    return True
+
+
+def suggestions(rdir: Path, spec: Round) -> dict[str, str]:
+    """The recommendations that count as the answer unless the human picks something else: on every comparison, and on
+    every block of a sign-off round. Not on mocks and open questions: there people often choose freely."""
+    signoff = is_signoff(rdir, spec)
+    return {
+        str(n): b["recommend"].upper()
+        for n, b in enumerate(spec["blocks"], 1)
+        if b.get("recommend") and b.get("options") and (signoff or b["kind"] == "compare")
+    }
+
+
+def is_signoff(rdir: Path, spec: Round) -> bool:
+    return bool(re.search(r"(?i)sign-?off", f"{spec['title']} {rdir.name}"))
+
+
+def page_state(rdir: Path) -> dict[str, Any]:
+    """Everything the page shows that can change while it is open, read as one consistent set."""
+    spec_bytes = (rdir / "round.json").read_bytes()
+    spec, rev, sent = json.loads(spec_bytes), round_rev(rdir, spec_bytes), sent_answer(rdir)
+    given = answers(rdir, spec)
+    entry = inbox.find_round(inbox_dir(), f"{rdir.parent.name}/{rdir.name}") or {}
+    missing = not_read_by(rdir, spec, sent) if sent else []
+    return {
+        "rev": rev,
+        "picks": given.picks,
+        "notes": given.notes,
+        "lost": given.lost,
+        "changed": changed_picks(spec, given),
+        "suggested": suggestions(rdir, spec),
+        "signoff": is_signoff(rdir, spec),
+        "sent": {
+            "at": sent["at"],
+            "read": None if missing else read_at(rdir, sent),
+            "current": sent["answer"] == answer_text(spec, given),  # nothing changed since
+        }
+        if sent and sent.get("rev") == rev
+        else None,
+        "steps": read_json(inside(rdir, ".progress.json")).get("steps", []),
+        "listening": listening(rdir),
+        "thread": missing[0] if missing else entry.get("thread", ""),
+        "closed": entry.get("answer") if "closed" in entry else None,
+    }
 
 
 class Handler(BaseHTTPRequestHandler):
-    """GET / (round index), /r/<project>/<round>/ (the page), /r/…/<file>, /r/…/diff?a=&b=&by=,
-    /r/…/picks|notes|done, /r/…/sizes (of its pictures); POST /r/…/picks and /r/…/notes (per-block patches),
+    """GET / («For you»), /foryou.json, POST /foryou/<number> (an answer or a tick in the list), GET /all (every round),
+    /r/<project>/<round>/ (the page), /r/…/<file>, /r/…/diff?a=&b=&by=,
+    /r/…/state (answers and Send), /r/…/sizes (of its pictures); POST /r/…/picks and /r/…/notes (per-block patches),
     /r/…/done (the Send button), /r/…/data/<name>.json (what an interactive mock saves).
     Every path resolves inside the round folder."""
 
@@ -663,18 +1236,24 @@ class Handler(BaseHTTPRequestHandler):
         return (rdir, unquote("/".join(parts[4:]))) if rdir else None
 
     def send(self, code: int, body: bytes, ctype: str, headers: dict[str, str] | None = None) -> None:
+        headers = headers or {}
         self.send_response(code)
-        for k, v in (headers or {}).items():
+        for k, v in headers.items():
             self.send_header(k, v)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")  # never show a stale shot
+        # Never show a stale shot: state is not kept, and a file is asked for again each time (see ETag).
+        self.send_header("Cache-Control", "no-cache" if "ETag" in headers else "no-store")
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
         if path in ("/", "/index.html"):
+            return self.send(200, (WEB / "foryou.html").read_bytes(), "text/html; charset=utf-8")
+        if path == "/foryou.json":
+            return self.send(200, json.dumps(for_you()).encode(), "application/json")
+        if path == "/all":
             return self.send(200, index_html().encode(), "text/html; charset=utf-8")
         if path == "/rounds.json":
             return self.send(200, json.dumps(round_summaries()).encode(), "application/json")
@@ -694,19 +1273,11 @@ class Handler(BaseHTTPRequestHandler):
         if rest == "round.json":  # round_dir() made sure it resolves inside the round
             body = (rdir / "round.json").read_bytes()
             return self.send(200, body, "application/json", {"X-Round-Rev": round_rev(rdir, body)})
-        if rest == "picks":
-            with SAVE_LOCK:
-                body = (rdir / "round.json").read_bytes()
-                picks = read_json(inside(rdir, "picks.json"))
-                changed = changed_picks(rdir, json.loads(body), picks)
-                headers = {"X-Changed-Blocks": ",".join(changed), "X-Round-Rev": round_rev(rdir, body)}
-            return self.send(200, json.dumps(picks).encode(), "application/json", headers)
+        if rest == "state":
+            return self.send(200, json.dumps(page_state(rdir)).encode(), "application/json")
         if rest == "sizes":
             sizes = image_sizes(rdir, json.loads((rdir / "round.json").read_bytes()))
             return self.send(200, json.dumps(sizes).encode(), "application/json")
-        if rest in ("notes", "done"):
-            p = inside(rdir, f"{rest}.json")
-            return self.send(200, p.read_bytes() if p else b"{}", "application/json")
         if rest == "diff":
             q = parse_qs(urlsplit(self.path).query)
             fa, fb = (inside(rdir, q.get(k, [""])[0]) for k in ("a", "b"))
@@ -718,8 +1289,10 @@ class Handler(BaseHTTPRequestHandler):
         target = inside(rdir, rest)
         if not target:
             return self.send(404, b"not found", "text/plain")
-        ctype = ctype_of(target)
-        data = target.read_bytes()
+        ctype, data = ctype_of(target), target.read_bytes()
+        etag = f'"{hashlib.sha1(data).hexdigest()}"'
+        if self.headers.get("If-None-Match") == etag:
+            return self.send(HTTPStatus.NOT_MODIFIED, b"", ctype, {"ETag": etag})
         # Safari plays a <video> only when the server answers byte ranges (206)
         rng = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
         if rng and (rng[1] or rng[2]):
@@ -736,7 +1309,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data[start : end + 1])
             return
-        self.send(200, data, ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""))
+        self.send(200, data, ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""), {"ETag": etag})
 
     def read_body(self, limit: int) -> Any:
         n = int(self.headers.get("Content-Length", 0))
@@ -744,13 +1317,42 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("too large")
         return json.loads(self.rfile.read(n))
 
+    def answer_entry(self, n: int) -> None:
+        """Save what the human did with a line of «For you»: {"answer": option | "done" | "note" | null, "note": "…"}"""
+        body = self.read_body(64_000)
+        with locked(inbox_dir()):
+            entry = inbox.find(inbox_dir(), n)
+            if not entry or entry["kind"] == "round" or not isinstance(body, dict):
+                return self.send(404, b"not found", "text/plain")
+            answer, note = body.get("answer"), body.get("note", entry.get("note", ""))
+            if answer and "closed" in entry and (answer, note) == (entry.get("answer"), entry.get("note", "")):
+                return self.send(200, b"saved", "text/plain")  # the same tap again: the page closed before it knew
+            # An old view: it answers what has an answer, or takes back what an agent has read or he has changed since.
+            if "closed" in entry if answer else "read" in entry or body.get("closed") != entry.get("closed"):
+                return self.send(HTTPStatus.CONFLICT, b"this line changed meanwhile", "text/plain")
+            allowed = (None, "note", "done") if entry["kind"] == "todo" else (None, "note", *entry.get("options", []))
+            if answer not in allowed or not isinstance(note, str) or answer == "note" and not note.strip():
+                return self.send(HTTPStatus.BAD_REQUEST, b"not one of the options", "text/plain")
+            kept: dict[str, Any] = {k: v for k, v in entry.items() if k not in ("answer", "closed", "note", "read")}
+            if note.strip():
+                kept["note"] = note.strip()
+            if answer:
+                kept |= {"answer": answer, "closed": now()}
+            inbox.save(inbox_dir(), kept)  # type: ignore[arg-type]
+        self.send(200, b"saved", "text/plain")
+
     def do_POST(self) -> None:
+        # Browsers mark every request with Sec-Fetch-Site; only the kit's pages and a round's own mocks may write.
+        if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+            return self.send(HTTPStatus.FORBIDDEN, b"cross-site write refused", "text/plain")
+        if line := re.fullmatch(r"/foryou/(\d{1,6})", urlsplit(self.path).path):
+            try:
+                return self.answer_entry(int(line[1]))
+            except ValueError as e:
+                return self.send(HTTPStatus.BAD_REQUEST, str(e).encode(), "text/plain")
         found = self.round_dir()
         if not found:
             return self.send(404, b"not found", "text/plain")
-        # Browsers mark every request with Sec-Fetch-Site; only the round page and its own mocks may write.
-        if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
-            return self.send(HTTPStatus.FORBIDDEN, b"cross-site write refused", "text/plain")
         rdir, rest = found
         data = re.fullmatch(r"data/([a-z0-9-]{1,40})\.json", rest)
         try:
@@ -760,54 +1362,63 @@ class Handler(BaseHTTPRequestHandler):
                 ddir.mkdir(exist_ok=True)
                 if not ddir.resolve().is_relative_to(rdir):
                     return self.send(HTTPStatus.FORBIDDEN, b"data/ points outside the round", "text/plain")
-                write_atomic(ddir / f"{data[1]}.json", json.dumps(body, indent=1, ensure_ascii=False) + "\n")
+                write_json(ddir / f"{data[1]}.json", body)
                 return self.send(200, b"saved", "text/plain")
             if rest not in ("picks", "notes", "done"):
                 return self.send(404, b"not found", "text/plain")
             if not self.headers.get("Content-Type", "").startswith("application/json"):
                 raise ValueError("send Content-Type: application/json")
             patch = self.read_body(256_000)
-            ok = PATCH_VALUE.get(rest)
-            if ok and not (
-                isinstance(patch, dict)
-                and all(
-                    re.fullmatch(r"\d{1,3}", k) and (v is None or isinstance(v, str) and ok.fullmatch(v))
-                    for k, v in patch.items()
-                )
-            ):
-                raise ValueError(f'{rest} must be {{"<block number>": <value or null>}}')
+            if not isinstance(patch, dict):
+                raise ValueError("send a JSON object")
         except ValueError as e:
             return self.send(HTTPStatus.BAD_REQUEST, str(e).encode(), "text/plain")
-        with SAVE_LOCK:
-            spec_bytes = (
-                rdir / "round.json"
-            ).read_bytes()  # one read: the revision and the Send answer use the same spec
+        if self.headers.get("X-Decide") != "2":  # a tab that an older version of the kit opened
+            return self.send(HTTPStatus.CONFLICT, b"reload the page", "text/plain")
+        with locked(rdir):
+            spec_bytes = (rdir / "round.json").read_bytes()  # one read: the revision and the answer use the same spec
             rev = round_rev(rdir, spec_bytes)
-            if self.headers.get("X-Round-Rev") not in (None, "", rev):
+            if self.headers.get("X-Round-Rev") != rev:
                 return self.send(HTTPStatus.CONFLICT, b"the round changed - reload the page", "text/plain")
+            if why := closed_because(rdir):
+                return self.send(HTTPStatus.CONFLICT, f"The agent closed this page: {why}".encode(), "text/plain")
+            spec = json.loads(spec_bytes)
+            given, heads = answers(rdir, spec), block_commits(spec)
             if rest == "done":  # the Send button: `decide wait` prints this snapshot; later autosaves do not count
-                picks, notes = read_json(inside(rdir, "picks.json")), read_json(inside(rdir, "notes.json"))
-                spec = json.loads(spec_bytes)
-                if changed_picks(rdir, spec, picks):
+                # The page sends what it shows. An answer from another device that it does not show stops the Send.
+                if patch.get("picks") != given.picks or patch.get("notes") != given.notes:
+                    return self.send(HTTPStatus.PRECONDITION_FAILED, b"the answers changed elsewhere", "text/plain")
+                lost = patch.get("lost", {})  # notes typed before the agent removed their block, not saved until now
+                for k, letter in suggestions(rdir, spec).items():  # the page showed them as part of the answer
+                    if k not in given.picks:
+                        given.picks[k], given.heads[k] = letter, heads.get(k, "")
+                if changed_picks(spec, given) or not isinstance(lost, dict):
                     return self.send(HTTPStatus.CONFLICT, b"review changed commits before sending", "text/plain")
-                sent = {
-                    "at": dt.datetime.now().isoformat(timespec="seconds"),
-                    "rev": rev,
-                    "answer": answer_text(spec, picks, notes),
-                }
-                write_atomic(rdir / "done.json", json.dumps(sent, indent=1, ensure_ascii=False) + "\n")
+                given.lost.update({title: str(note) for title, note in lost.items()})
+                save_answers(rdir, spec, given)
+                sent = {"at": now(), "rev": rev, "answer": answer_text(spec, given)}
+                (rdir / ".progress.json").unlink(missing_ok=True)  # the steps were about the Send before
+                write_json(rdir / "done.json", sent)
                 return self.send(200, b"sent", "text/plain")
-            # A patch touches only its blocks, so two open tabs overwrite each other only on the same block.
-            merged = {**read_json(inside(rdir, f"{rest}.json")), **patch}
-            merged = {k: v for k, v in sorted(merged.items(), key=lambda kv: int(kv[0])) if v and v.strip()}
-            write_atomic(rdir / f"{rest}.json", json.dumps(merged, indent=1, ensure_ascii=False) + "\n")
-            if rest == "picks":
-                heads = block_commits(json.loads(spec_bytes))
-                reviewed = read_json(inside(rdir, ".picked-commits.json"))
-                # Legacy picks have no known head. Only a fresh pick can establish one.
-                commits = {k: heads.get(k) if k in patch else reviewed.get(k) for k in merged}
-                write_atomic(rdir / ".picked-commits.json", json.dumps(commits))
-        self.send(200, b"saved", "text/plain")
+            # {"set": {"3": "B"}, "was": {"3": null}}: a block changes only if the server still holds what the page saw,
+            # so neither a stale page nor a repeated save replaces a newer answer from another device.
+            new, was = patch.get("set"), patch.get("was")
+            if not (valid_patch(rest, new, spec) and isinstance(was, dict)):
+                message = f'{rest} must be {{"set": {{"<block number>": <value or null>}}, "was": {{…}}}}'
+                return self.send(HTTPStatus.BAD_REQUEST, message.encode(), "text/plain")
+            kept, newer = given.picks if rest == "picks" else given.notes, {}
+            for k, v in new.items():
+                v = v if v and v.strip() else None
+                if kept.get(k) not in (was.get(k), v):
+                    newer[k] = kept.get(k)
+                    continue
+                kept.pop(k, None)
+                if v:
+                    kept[k] = v
+                if rest == "picks":  # a fresh pick is about the head the page shows now
+                    given.heads[k] = heads.get(k, "")
+            save_answers(rdir, spec, given)
+        self.send(200, json.dumps({"newer": newer}).encode(), "application/json")
 
     def log_message(self, format: str, *args: Any) -> None:
         pass
@@ -831,13 +1442,12 @@ def round_summaries(limit: int | None = None) -> list[dict[str, str]]:
     for timestamp, d in sorted(found, reverse=True)[:limit]:
         try:
             spec: Round = json.loads((d / "round.json").read_text())
-            picks = read_json(inside(d, "picks.json"))
-            read_json(inside(d, "notes.json"))  # The page needs all three answer files to load.
-            picked = len(picks) - len(changed_picks(d, spec, picks))
+            given = answers(d, spec)
+            picked = len(given.picks) - len(changed_picks(spec, given))
             decidable = sum(1 for b in spec["blocks"] if b.get("options"))
             when = dt.datetime.fromtimestamp(timestamp)
-            done = read_json(inside(d, "done.json"))
-            sent = " · sent" if "answer" in done and done.get("rev") == round_rev(d) else ""
+            done = sent_answer(d)
+            sent = " · sent" if done and done.get("rev") == round_rev(d) else ""
             title = str(spec.get("title", d.name))
         except (OSError, ValueError, TypeError, AttributeError, KeyError):
             continue  # An unreadable spec or answer file must not hide the rest of the archive.
@@ -859,6 +1469,7 @@ def index_html() -> str:
 
 def cmd_serve(a: argparse.Namespace) -> int:
     ROUNDS.mkdir(parents=True, exist_ok=True)
+    adopt_old_answers()
     print(f"decide serving {ROUNDS} on http://{a.host}:{a.port}/ (open {BASE_URL})", flush=True)
     ThreadingHTTPServer((a.host, a.port), Handler).serve_forever()
     return 0
@@ -876,6 +1487,11 @@ def main() -> int:
     p.add_argument("--commit")
     p.add_argument("--repo")
     p.set_defaults(f=cmd_new)
+    p = sub.add_parser("put")
+    p.add_argument("project")
+    p.add_argument("block", help="JSON file with one block; the files it names lie beside it")
+    p.add_argument("--name", help="how the human calls the app, e.g. «KP Front»")
+    p.set_defaults(f=cmd_put)
     p = sub.add_parser("check")
     p.add_argument("dir")
     p.set_defaults(f=cmd_check)
@@ -883,11 +1499,33 @@ def main() -> int:
     p.add_argument("dir")
     p.set_defaults(f=cmd_picks)
     p = sub.add_parser("wait")
-    p.add_argument("dir")
+    p.add_argument("dir", help="round folder, or the number of an entry in «For you»")
     p.add_argument("--timeout", type=float, default=0, help="seconds; 0 waits for ever (exit 3 on timeout)")
     p.set_defaults(f=cmd_wait)
+    p = sub.add_parser("progress")
+    p.add_argument("dir")
+    p.add_argument("text")
+    p.add_argument("--done", action="store_true", help="this step has ended")
+    p.set_defaults(f=cmd_progress)
+    p = sub.add_parser("add")
+    p.add_argument("kind", choices=["ask", "todo", "others"])
+    p.add_argument("title")
+    p.add_argument("--detail", help="opens with a tap: steps, or the reason")
+    p.add_argument("--link")
+    p.add_argument("--where", help="where the human must be, e.g. «At the Mac»")
+    p.add_argument("--minutes", type=int)
+    p.add_argument("--by", help="last day, YYYY-MM-DD")
+    p.add_argument("--urgent", action="store_true")
+    p.add_argument("--option", action="append", help="ask: an answer; repeat it (default Yes and No)")
+    p.add_argument("--recommend", help="ask: the option you recommend")
+    p.set_defaults(f=cmd_add)
+    p = sub.add_parser("close")
+    p.add_argument("dir", help="round folder, or the number of an entry")
+    p.add_argument("--why", default="closed", help="e.g. «answered in the chat: yes»")
+    p.set_defaults(f=cmd_close)
     p = sub.add_parser("ls")
     p.add_argument("project", nargs="?")
+    p.add_argument("--open", action="store_true", help="what waits for the human, with numbers")
     p.add_argument("-n", type=int, default=15)
     p.set_defaults(f=cmd_ls)
     p = sub.add_parser("demo")

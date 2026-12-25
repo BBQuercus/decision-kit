@@ -2,9 +2,9 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Decision Round</title>
 <link rel="manifest" href="../../../assets/manifest.webmanifest"><link rel="apple-touch-icon" href="../../../assets/apple-touch-icon.png">
-<link rel="icon" href="../../../assets/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="../../../assets/foryou.css"><link rel="icon" href="../../../assets/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Decide"><meta name="theme-color" content="#111113">
-<!-- The decision page. Served by `decide serve` for every round folder; reads ./round.json, autosaves ./picks and ./notes. -->
+<!-- The decision page. Served by `decide serve` for every round folder; reads ./round.json and ./state, autosaves ./picks and ./notes. -->
 <style>
 /* Green = picked, amber = recommended (dashed: suggested, not saved yet), red only for «changed» arrows. */
 :root {
@@ -27,7 +27,7 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); background: var(--hl);
 .star { color: var(--star); }
 
 /* The header and choices keep their size while picks and save status change. */
-:root { --frame: 16px; --header: calc(64px + env(safe-area-inset-top)); }
+:root { --frame: 16px; --header: calc(56px + env(safe-area-inset-top)); --thumb: calc(60px + env(safe-area-inset-bottom)); }
 body { -webkit-text-size-adjust: 100%; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 button, summary { touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer; }
 button { background: none; border: none; padding: 0; }
@@ -39,22 +39,46 @@ main, .bar { max-width: 1050px; margin: auto; }
 .by b, .side button, .stamp { flex: none; white-space: nowrap; }
 .bar { height: var(--header); justify-content: space-between; padding: env(safe-area-inset-top) 12px 0; }
 .bar strong { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bar button, .end, .by, .side { font-weight: 600; }
-.bar button { min-height: 44px; white-space: nowrap; }
-.bar img { width: 32px; border-radius: 9px; }
+.bar button, .home, .end, .by, .side { font-weight: 600; }
+.bar button, .home { min-height: 44px; white-space: nowrap; }
+.home { display: flex; align-items: center; gap: 4px; text-decoration: none; color: var(--ok); }
+.home svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .bar .review { padding: 0 14px; background: var(--ink); color: var(--bg); border-radius: 12px; }
+.bar .review kbd, .confirm kbd { background: none; color: inherit; opacity: .65; padding: 0; font-weight: 500; }
 #next { color: var(--ok); }
 #next:disabled, .step button:nth-child(2):disabled { visibility: hidden; }
 #progress { color: var(--muted); text-align: center; white-space: nowrap; }
+/* A phone keeps the way back and the title above, and everything to tap near the thumb. */
+.thumb { display: none; }
 @media (max-width: 799px) {
-  .bar strong, .bar .help, .bar kbd, .bar .home span { display: none; }
-  .bar { gap: 5px; padding-inline: 10px; }
+  .bar button, #progress { display: none; }
+  .bar { padding-inline: 8px 14px; }
+  .bar strong { text-align: right; font-weight: 600; color: var(--muted); }
+  main { padding-bottom: var(--thumb); }
+  .thumb:not([hidden]) { display: grid; grid-template-columns: 1fr minmax(0, 1.7fr) 1fr; gap: 8px; position: fixed; inset: auto 0 0; z-index: 4;
+    height: var(--thumb); padding: 8px 12px env(safe-area-inset-bottom); background: var(--card); border-top: 1px solid var(--line); }
+  .thumb button { height: 44px; border-radius: 12px; background: var(--hl); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .thumb .main { background: var(--ink); color: var(--bg); }
+  body:has(textarea:focus) .thumb { display: none; } /* the keyboard needs the room */
 }
-@media (max-width: 374px) { .bar .review { padding-inline: 8px; } #progress { display: none; } }
+/* A wide screen keeps the list at the left. L hides it. */
+#list { display: none; }
+@media (min-width: 1280px) {
+  .with-list { padding-left: 300px; }
+  .with-list #list { display: block; position: fixed; inset: 0 auto 0 0; width: 300px; overflow: auto; padding: 18px 0 32px; border-right: 1px solid var(--line); }
+  .with-list #list h1 { font-size: 24px; }
+  .with-list #list .g { margin-inline: 8px; }
+  .with-list .home { display: none; }
+  .with-list #keys { left: 300px; }
+}
 .saved { position: fixed; top: calc(var(--header) + 6px); right: var(--frame); padding: 3px 10px; border-radius: 999px;
   border: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: 12px; pointer-events: none; opacity: 0; }
 .saved.show { opacity: 1; }
 .saved.err { color: white; background: var(--changed); border-color: var(--changed); }
+.news { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px var(--frame);
+  background: var(--ink); color: var(--bg); font-weight: 600; }
+.news[hidden] { display: none; }
+.news button { min-height: 44px; padding: 0 16px; border-radius: 10px; background: var(--bg); color: var(--ink); white-space: nowrap; }
 
 article { scroll-margin-top: var(--header); padding: 22px var(--frame); }
 .by { color: var(--muted); }
@@ -79,7 +103,8 @@ h1, .copy h2 { font-size: 24px; line-height: 1.2; letter-spacing: -.035em; margi
 .choices { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0 0; }
 .choice { display: flex; align-items: center; justify-content: center; gap: 6px; flex: 1 1 auto; min-width: 0; min-height: 47px;
   padding: 10px; background: var(--card); border: 1px solid transparent; border-radius: 12px; }
-.choice small { display: block; color: var(--muted); }
+.choice small { display: block; color: var(--muted); font-weight: 400; }
+.choices:has(small) .choice { flex-basis: 100%; justify-content: space-between; text-align: left; padding-inline: 14px; }
 .radio { width: 14px; height: 14px; flex: none; order: 1; }
 .choice.sug { border-style: dashed; border-color: var(--star); }
 .choice.on, .tabs [aria-pressed=true] { color: var(--ok); background: var(--pick-bg); border-color: var(--ok); box-shadow: inset 0 0 0 .5px var(--ok); }
@@ -90,10 +115,49 @@ h1, .copy h2 { font-size: 24px; line-height: 1.2; letter-spacing: -.035em; margi
 .end button[aria-pressed=true] { color: var(--star); }
 .end:has([open]) { flex-wrap: wrap; gap: 0; }
 .end details[open] { width: 100%; }
-textarea { display: block; width: 100%; font: 16px/1.4 system-ui; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
+textarea { display: block; width: 100%; min-height: 66px; max-height: 50dvh; field-sizing: content; font: 16px/1.4 system-ui; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
 /* Keep the last decision and Review together, with room to scroll it up to the header. */
-.last { min-height: calc(100dvh - var(--header)); }
-footer { padding: 22px var(--frame) calc(40px + env(safe-area-inset-bottom)); }
+.last { min-height: calc(100dvh - var(--header) - var(--thumb)); }
+
+/* What explains a decision stands below the answers and opens with a tap. */
+.extras { margin-top: 10px; }
+.extra > summary, button.extra { display: flex; width: 100%; justify-content: space-between; align-items: center; min-height: 48px; list-style: none;
+  border-top: 1px solid var(--line); font-weight: 600; color: var(--muted); text-align: left; }
+.extra > summary::-webkit-details-marker { display: none; }
+.extra > .detail, .extra > .txt { margin: 0 0 12px; }
+@media (max-width: 799px) {
+  .clip .txt { max-height: 240px; mask-image: linear-gradient(#000 70%, transparent); }
+  article:has(.clip, .unclip) { display: flex; flex-direction: column; }
+  article:has(.clip, .unclip) > .view { order: 1; margin-top: 14px; }
+  article:has(.clip, .unclip) > .extras { order: 2; }
+}
+.unclip { display: none; min-height: 44px; font-weight: 600; color: var(--ok); }
+@media (max-width: 799px) { .clip .unclip { display: block; width: 100%; } }
+
+/* Rows that lead to a block: the overview of a sign-off, and the check before Send. */
+#overview { padding: 18px var(--frame) 8px; }
+:is(#overview, #review) h2 { font-size: 13px; font-weight: 650; color: var(--muted); margin: 18px 0 7px; }
+.lines { background: var(--card); border-radius: 14px; overflow: hidden; }
+#review .lines { background: var(--hl); }
+.lines > div { border-top: 1px solid var(--line); }
+.lines > div:first-child { border-top: 0; }
+.line { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 2px 8px; padding: 11px 12px; align-items: center; text-decoration: none; }
+.line .n { color: var(--ok); font-size: 14px; align-self: start; padding-top: 1px; }
+.line .t { font-weight: 620; line-height: 1.25; }
+.line .go { color: var(--muted); font-size: 20px; line-height: 1; }
+.line :is(.rnote, .change, .pair) { grid-column: 2 / 4; margin-top: 0; }
+.line.held .n, .line.held .t { color: var(--star); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; margin-top: 6px !important; color: var(--muted); }
+.pair img { width: 100%; max-height: 170px; object-fit: cover; object-position: top; border-radius: 8px; }
+.hold { display: none; margin: 0 12px 11px 46px; min-height: 44px; padding: 0 14px; border-radius: 11px; background: var(--hl); font-weight: 600; }
+.holding .hold { display: block; }
+.two { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; margin-top: 18px; }
+.steps { list-style: none; padding: 0; margin: 18px 0; display: grid; gap: 14px; font-weight: 600; }
+.steps li { display: flex; align-items: center; gap: 10px; }
+.steps i { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-style: normal; color: var(--card); background: var(--ok); font-size: 14px; }
+.steps .now i { background: none; border: 2px solid var(--star); }
+.steps time { margin-left: auto; color: var(--muted); font-weight: 400; }
+.after { display: grid; gap: 8px; margin: 18px 0 12px; }
 
 .fig { margin: 0; min-width: 0; }
 .side { min-height: 36px; justify-content: space-between; padding: 0 var(--frame); }
@@ -109,7 +173,7 @@ footer { padding: 22px var(--frame) calc(40px + env(safe-area-inset-bottom)); }
 @media (max-width: 799px) {
   .cmp:not(.variants) .fig.inactive { visibility: hidden; height: 0; overflow: hidden; }
   .cmp:not(.variants) .tabs { display: flex; }
-  .cmp .tabs { position: sticky; bottom: env(safe-area-inset-bottom, 0px); z-index: 1;
+  .cmp .tabs { position: sticky; bottom: var(--thumb); z-index: 1;
     margin: 8px var(--frame); padding: 4px; border-radius: 14px; background: var(--line); }
   .cmp .tabs button { flex: 1; }
   .cmp .tabs [aria-pressed=true] { background: var(--card); box-shadow: none; }
@@ -121,7 +185,7 @@ footer { padding: 22px var(--frame) calc(40px + env(safe-area-inset-bottom)); }
 @media (max-width: 799px) {
   .cmp .vis:has(img) { max-width: calc(max(120px, 100dvh - var(--header) - 244px) * var(--ratio)); }
 }
-@media (hover: hover) and (pointer: fine) { .vis:has(img):hover svg.marks { opacity: 0; } }
+@media (hover: hover) and (pointer: fine) { .vis:has(img):not(.dim):hover svg.marks { opacity: 0; } }
 .vis .frame { position: relative; overflow: hidden; }
 .vis iframe { border: 0; transform-origin: 0 0; position: absolute; left: 0; top: 0; background: white; }
 .vis svg.marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
@@ -131,31 +195,40 @@ body.nomarks svg.marks, .vis.peek svg.marks { opacity: 0; }
 .dim .mark { opacity: .18; } .dim .mark.on { opacity: 1; }
 .solo.phone { max-width: 480px; margin: auto; }
 @media (min-width: 800px) {
+  :root { --header: 64px; --thumb: 0px; }
   main { padding-bottom: 64px; }
   .bar { gap: 20px; }
-  article { display: grid; grid-template-columns: 320px minmax(0,1fr); gap: 0 32px; grid-template-rows: auto 1fr; align-items: start; padding-block: 16px 36px; }
+  #overview { max-width: 760px; }
+  .pair img { max-height: 220px; }
+  article { display: grid; grid-template-columns: 320px minmax(0,1fr); gap: 0 32px; grid-template-rows: auto 1fr auto; align-items: start; padding-block: 16px 36px; }
   .view { grid-area: 1 / 2 / 3 / 3; min-width: 0; }
-  .actions { grid-column: 1; }
+  /* The answers stay in view beside a long text or a tall picture. */
+  .actions { grid-column: 1; position: sticky; top: calc(var(--header) + 12px); }
+  .extras { grid-column: 2; }
   article .choices { flex-direction: column; }
-  article .choice { justify-content: space-between; text-align: left; padding-inline: 16px; }
+  :is(article, #viewer) .choice { justify-content: space-between; text-align: left; padding-inline: 16px; }
   .cmp, .cards { margin: 0; gap: 24px; grid-template-columns: repeat(2,minmax(0,1fr)); }
   .cards { grid-template-columns: repeat(auto-fit,minmax(min(100%,200px),1fr)); }
   .cards.wide { grid-template-columns: minmax(0,1fr); }
   .side, .cards small { padding-inline: 0; }
   .cards .txt, .cards .notes { margin-inline: 0; }
   .shot { border-radius: 12px; }
-  /* Tablet and desktop pictures take the window width. A single picture keeps the text at its left, a pair has it above. */
-  body:has(.wide) :is(main, .bar) { max-width: 1400px; }
-  article:not(:has(.wide)) { max-width: 1050px; }
+  /* Tablet and desktop pictures, code and tables take the window width. A single picture keeps the text at its left, a pair has it above. */
+  body:has(.wide, .view .txt) :is(main, .bar) { max-width: 1400px; }
+  article:not(:has(.wide, .view .txt)) { max-width: 1050px; }
+  .txt:has(.md) { max-width: 780px; }
   /* A question without a picture: the text takes the free space, the choices stand at its right. */
-  article:has(.view:empty) { grid-template: auto / minmax(0,1fr) 380px; }
+  article:has(.view:empty) { grid-template: auto 1fr / minmax(0,1fr) 380px; }
   article .view:empty { display: none; }
-  article:has(.view:empty) .actions { grid-column: 2; padding-top: 20px; }
+  article:has(.view:empty) .actions { grid-area: 1 / 2 / 3; padding-top: 20px; }
+  article:has(.view:empty) .extras { grid-column: 1; }
   .cmp.strips { grid-template-columns: minmax(0,1fr); gap: 8px; }
-  article:has(.cmp.wide:not(.variants)) { grid-template: auto auto / repeat(2, minmax(0, 1fr)); gap: 8px 24px; }
+  article:has(.cmp.wide:not(.variants)) { grid-template: auto auto auto / repeat(2, minmax(0, 1fr)); gap: 8px 24px; }
+  article:has(.cmp.wide:not(.variants)) .extras { grid-column: 1 / 3; }
   article:has(.cmp.wide:not(.variants)) .view { grid-area: 2 / 1 / 3 / 3; }
-  article:has(.cmp.wide:not(.variants)) .actions { grid-area: 1 / 2; padding-top: 20px; }
+  article:has(.cmp.wide:not(.variants)) .actions { grid-area: 1 / 2; padding-top: 20px; position: static; }
   article:has(.cmp.wide:not(.variants)) .choices { flex-direction: row; }
+  article:has(.cmp.wide:not(.variants)) .choices .choice { flex-basis: 0; }
 }
 body:has(dialog[open]) { overflow: hidden; }
 dialog { color: var(--ink); background: var(--card); border: 0; padding: 0; border-radius: 20px;
@@ -163,17 +236,23 @@ dialog { color: var(--ink); background: var(--card); border: 0; padding: 0; bord
 dialog::backdrop { background: #081714a8; }
 dialog[open] { display: flex; flex-direction: column; }
 .panel-head { justify-content: space-between; padding: 12px var(--frame) 0; }
+.foot { flex: none; padding: 10px var(--frame) max(14px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.foot:empty { display: none; }
+.foot p { margin: 8px 0 0; font-size: 14px; }
+#review { width: min(100%, 620px); }
+#review .pane > p:first-child { margin-top: 0; }
 .panel-head button { width: 44px; height: 44px; border-radius: 50%; background: var(--hl); font-size: 24px; flex: none; }
 .pane { overflow: auto; overscroll-behavior: contain; padding: var(--frame); }
 .tabs { justify-content: space-between; }
 .tabs button { min-height: 44px; padding: 0 12px; font-weight: 600; border-radius: 10px; }
-#viewer { width: min(96%, 1280px); background: var(--bg); height: 92dvh; max-height: 92dvh; }
-#viewer:has(.phone) { max-width: 1000px; }
+/* The large view fills the window. */
+#viewer { width: 98vw; max-width: none; background: var(--bg); height: 98dvh; max-height: 98dvh; }
+#viewer .panel-head .text { display: none; }
+.to-note { display: flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--muted); }
 #viewer[open] { display: grid; grid-template-columns: 300px minmax(0,1fr);
   grid-template-rows: auto minmax(0,1fr) auto auto; gap: 10px 20px; padding: 12px 20px 0; }
 #viewer .panel-head { grid-column: 1 / -1; padding: 0; }
 #viewer .panel-head strong { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-#viewer .panel-head .rounds { margin-left: auto; width: auto; font-size: inherit; background: none; border-radius: 8px; }
 #viewer .pane { grid-area: 2 / 2; display: grid; grid-template: 100% / 100%; place-items: center; padding: 0; container-type: size; }
 #viewer .fig { grid-area: 1 / 1; width: 100%; }
 #viewer .fig.inactive { visibility: hidden; }
@@ -211,32 +290,33 @@ dialog[open] { display: flex; flex-direction: column; }
 .step button:nth-child(2) { color: var(--ok); }
 @media (max-width: 799px) {
   dialog { margin: auto auto 0; border-radius: 20px 20px 0 0; max-height: 88dvh; }
-  #viewer[open] { width: 100%; display: flex; gap: 6px; padding: 6px 10px max(6px, env(safe-area-inset-bottom)); }
-  #viewer .pane { flex: 1; width: 100%; min-height: 0; }
-  #viewer .controls { width: 100%; flex: none; }
-  #viewer .controls .q { display: none; }
-  #viewer .choices { flex-direction: row; max-height: 21dvh; margin: 0; overflow: auto; }
-  #viewer .step { margin-top: 6px; }
+  /* On a phone the picture has the whole screen, at a size you can read. Drag it. One bar holds the sides and the answers. */
+  #viewer[open] { width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; display: flex; gap: 0; padding: env(safe-area-inset-top) 0 max(6px, env(safe-area-inset-bottom)); }
+  #viewer .panel-head { padding: 4px 8px 4px 14px; }
+  #viewer .pane, #viewer .pane.variants { flex: 1; width: 100%; min-height: 0; place-items: start; place-content: start; overflow: auto; }
+  #viewer .pane .fig { width: auto; }
+  #viewer .vis:has(img), #viewer .variants .vis { width: max(100cqw, calc(100cqh * var(--ratio))); max-width: none; margin: 0; }
+  #viewer .side { display: none; }
+  #viewer .tabs { margin: 6px 10px 0; }
   #viewer .tabs button { flex: 1; }
-  .cmp .descriptions { margin-inline: var(--frame); }
-  #viewer[open]:has(.variants) { height: 100dvh; max-height: 100dvh; padding-top: max(6px, env(safe-area-inset-top)); }
-  #viewer .controls:has(.descriptions) { max-height: 44dvh; }
-  #viewer .descriptions > div { max-height: 14dvh; font-size: 14px; }
-  #viewer .pick-label + .choices { flex-wrap: nowrap; gap: 4px; }
-  #viewer .pick-label + .choices .choice { flex: 1; padding: 4px; font-size: 14px; gap: 2px; }
-  #viewer .pick-label + .choices b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  #viewer .controls { width: 100%; flex: none; padding: 6px 10px 0; overflow: visible; }
+  #viewer .controls > :is(.q, .call, .descriptions, .pick-label, .step, .to-note) { display: none; }
+  #viewer .panel-head .text { display: block; width: auto; padding: 0 14px; border-radius: 22px; font-size: 15px; font-weight: 600; }
+  #viewer.text .descriptions { display: grid; margin-bottom: 8px; }
+  #viewer.text .descriptions > div { max-height: 26dvh; font-size: 14px; }
+  #viewer .choices { flex-flow: row nowrap; margin: 0; }
+  #viewer .choice { min-height: 44px; padding: 4px 6px; }
+  #viewer .choice small, #viewer .choice .radio { display: none; }
+  #viewer .choice b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 14px; }
+  /* The letters stand twice: above to look, below to answer. */
+  #viewer .pick-label + .choices::before { content: 'Pick'; align-self: center; font-weight: 600; padding-inline: 4px 2px; }
   /* With four or five answers, keep the full names available to screen readers. */
-  #viewer .pick-label + .choices:has(.choice:nth-child(4)) b span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-  #viewer .pick-label + .choices:has(.choice:nth-child(4)) b { padding-left: 16px; }
+  #viewer .pick-label + .choices:has(.choice:nth-child(4)) b span:not(.star) { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .cmp .descriptions { margin-inline: var(--frame); }
 }
 @media (max-width: 359px) {
   .cmp .tabs.views { margin-inline: 8px; }
   .tabs.views { gap: 2px; font-size: 14px; }
-}
-@media (orientation: landscape) and (max-height: 500px) {
-  #viewer[open]:has(.variants) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(288px, 1.3fr); }
-  #viewer:has(.variants) .controls { max-height: 100%; }
-  #viewer:has(.variants) .keys { display: none; }
 }
 #rounds { width: min(100%, 580px); }
 #rounds input { font: inherit; font-size: 16px; color: inherit; background: var(--hl); padding: 12px;
@@ -266,16 +346,15 @@ dialog[open] { display: flex; flex-direction: column; }
 @media (min-width: 800px) and (max-width: 1000px) {
   #keys { gap: 10px; font-size: 14px; }
 }
-.rev { padding: 12px 0; display: grid; align-items: start; grid-template-columns: 2ch 1fr auto; gap: 4px 10px; }
-.rev a, .rev .rnote, .rev .change { grid-column: 2 / -1; }
-.rev a { font-weight: 600; text-decoration: none; }
-.rev .answer { text-align: right; max-width: 40vw; }
-.reply { margin-top: 18px; max-width: 760px; }
-.confirm { margin-top: 18px; padding: 12px 18px; border: 0; border-radius: 12px; background: var(--ink); color: var(--bg); font-weight: 700; font-size: 16px; }
-.confirm.alt { background: none; color: var(--ink); border: 1.5px solid var(--line); margin-right: 8px; }
+.confirm { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 52px; padding: 8px 14px; border: 0; border-radius: 12px;
+  background: var(--ink); color: var(--bg); font-weight: 700; font-size: 16px; text-decoration: none; text-align: center; }
+.confirm[hidden] { display: none; }
+.confirm:disabled { opacity: .5; cursor: default; }
+.confirm.alt { background: var(--hl); color: var(--ink); }
+@media (hover: none) { .confirm kbd { display: none; } }
 .call { overflow-wrap: anywhere; }
 
-.rnote { color: var(--muted); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
+.rnote { color: var(--muted); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Text files: code, diffs, Markdown and tables. Long lines wrap – nothing scrolls sideways. */
 .txt { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
@@ -326,32 +405,36 @@ table.tbl { border-collapse: collapse; width: 100%; font: 13px ui-monospace, "SF
 }
 </style></head>
 <body>
+<aside id="list" aria-label="For you"></aside>
 <nav id="nav"><div class="bar">
-  <button disabled class="home" aria-label="Feed" onclick="go(0)"><img src="../../../assets/icon-192.png" alt=""><span>Feed</span></button>
+  <a class="home" href="../../../"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>For you</a>
   <strong></strong><span id="progress"></span>
-  <button disabled id="next" onclick="nextOpen()">Next open →</button>
-  <button disabled onclick="showRounds()">Rounds <kbd>G</kbd></button>
+  <button disabled id="next" onclick="nextOpen()">Next open <kbd>N</kbd></button>
+  <button disabled onclick="showRounds()">All pages <kbd>G</kbd></button>
   <button disabled class="help" onclick="showHelp()">Shortcuts <kbd>?</kbd></button>
-  <button disabled class="review" onclick="showReview()">Review</button>
-</div><span id="saved" class="saved" role="status"></span></nav>
+  <button disabled class="review" onclick="showReview()">Send</button>
+</div><div id="news" class="news" role="status" hidden><span></span><button onclick="location.reload()">Reload</button></div>
+<span id="saved" class="saved" role="status"></span></nav>
 <dialog id="viewer" aria-label="Full image"></dialog>
-<dialog id="rounds" aria-label="Switch round">
-  <div class="panel-head"><h1>Switch round</h1><button aria-label="Close rounds" onclick="rounds.close()">×</button></div>
-  <input type="search" id="search" autofocus autocomplete="off" placeholder="Find a round…" aria-label="Find a round"
+<dialog id="rounds" aria-label="All pages">
+  <div class="panel-head"><h1>All pages</h1><button aria-label="Close all pages" onclick="rounds.close()">×</button></div>
+  <input type="search" id="search" autofocus autocomplete="off" placeholder="Find a page…" aria-label="Find a page"
     role="combobox" aria-expanded="true" aria-controls="results">
-  <div id="results" class="pane" role="listbox" aria-label="Rounds"></div>
+  <div id="results" class="pane" role="listbox" aria-label="Pages"></div>
   <p class="hint muted">↑ ↓ Select　 Enter Open　 Esc Close</p>
 </dialog>
-<dialog id="review" aria-label="Review picks and notes">
-  <div class="panel-head"><h1>Review picks</h1><button aria-label="Close review" onclick="review.close()">×</button></div>
-  <div class="pane"></div>
+<dialog id="review" aria-labelledby="review-title">
+  <div class="panel-head"><h1 id="review-title"></h1><button aria-label="Close" onclick="review.close()">×</button></div>
+  <div class="pane"></div><div class="foot"></div>
 </dialog>
 <dialog id="help" aria-label="Keyboard shortcuts">
   <div class="panel-head"><h1>Keyboard shortcuts</h1><button aria-label="Close shortcuts" onclick="help.close()">×</button></div>
   <div class="pane"></div>
 </dialog>
 <div id="keys" class="keys"></div>
+<div id="thumb" class="thumb" hidden><button onclick="openNote(cur)">✎ Note</button><button class="main" onclick="nextOpen()"></button><button onclick="showReview()"></button></div>
 <main id="m"><p class="muted">Loading…</p></main>
+<script src="../../../assets/foryou.js"></script>
 <script>
 if (!location.pathname.endsWith('/')) location.replace(location.pathname + '/' + location.hash);
 const DEVICE = { phone: [390, 844], tablet: [1180, 820], desktop: [1440, 900] };
@@ -367,7 +450,11 @@ function rich(s) {
 const TAGS = ['changed', 'look', 'critique'], tagOf = m => TAGS.includes(m.tag) ? m.tag : 'changed';
 // A file name from round.json as a URL path: each segment encoded, so spaces, # and ? load the right file.
 const enc = f => String(f).split('/').map(encodeURIComponent).join('/');
-let R, SIZES = {}, REV = '', picksRev, picks = {}, noteText = {}, sentAt = null, cur = 0;
+// `lost` holds notes whose block the agent removed, by the title of the block.
+// `STATE` is what the server said last: Send, its steps, and the recommendations that count as the answer.
+let R, STATE = {}, SIZES = {}, REV = '', picks = {}, noteText = {}, lost = {}, cur = 0;
+// The answers the server holds, as far as this page knows. A save names them, so it never replaces a newer answer.
+const known = { picks: {}, notes: {} };
 const changed = new Set();
 const viewer = document.getElementById('viewer'), review = document.getElementById('review');
 const help = document.getElementById('help'), rounds = document.getElementById('rounds');
@@ -399,36 +486,37 @@ function remember() {
 }
 
 // REV protects writes from a tab opened before the agent updated the round.
-Promise.all(['round.json', 'picks', 'notes', 'done', 'sizes'].map(async url => {
+Promise.all(['round.json', 'state', 'sizes'].map(async url => {
   const r = await fetch(url);
   if (url === 'round.json') REV = r.headers.get('X-Round-Rev') || '';
-  if (url === 'picks') {
-    picksRev = r.headers.get('X-Round-Rev');
-    (r.headers.get('X-Changed-Blocks') || '').split(',').filter(Boolean).forEach(k => changed.add(+k));
-  }
   return r.json();
-})).then(([spec, p, nt, dn, sizes]) => {
-  if (picksRev && picksRev !== REV) {
+})).then(([spec, state, sizes]) => {
+  if (state.rev !== REV) {
     document.getElementById('m').innerHTML = '<p>The round changed. <a href="">Reload the round</a></p>';
     return;
   }
-  R = spec; picks = p; noteText = nt; SIZES = sizes; document.title = R.title;
-  sentAt = 'answer' in dn && dn.rev === REV ? dn.at : null;
+  R = spec; SIZES = sizes; document.title = R.title;
+  STATE = state;
+  ({ picks, notes: noteText, lost } = state);
+  Object.assign(known.picks, picks); Object.assign(known.notes, noteText);
+  state.changed.forEach(k => changed.add(+k));
   R.blocks.forEach(b => { if (b.recommend) b.recommend = String(b.recommend).toUpperCase(); });
   document.querySelector('.bar strong').textContent = R.title;
+  restoreDrafts();
   const blocks = R.blocks.map(block);
   const last = blocks.pop() || '';
-  document.getElementById('m').innerHTML = blocks.join('') + '<div class="last">' + last +
-    '<footer><button class="confirm" onclick="showReview()">Review and send</button></footer></div>';
+  document.getElementById('m').innerHTML = overview() + blocks.join('') + '<div class="last">' + last + '</div>';
   articles = [...document.querySelectorAll('main > article, main > .last > article')];
   document.querySelectorAll('.bar button').forEach(button => { button.disabled = false; });
-  document.querySelector('.bar .home').disabled = !articles.length;
+  document.getElementById('thumb').hidden = false;
   articles.forEach(a => {
     const cmp = a.querySelector('.cmp');
     if (cmp) switchSide(cmp.classList.contains('variants') ? 0 : 1, cmp);
   });
+  if (state.closed && !state.sent?.current) roundChanged('The agent closed this page: ' + state.closed);
   updateProgress();
   updateKeys();
+  showList();
   layout();
   const link = +location.hash.slice(1) - 1;
   const reload = location.hash === resume.hash && performance.getEntriesByType('navigation')[0]?.type === 'reload';
@@ -444,16 +532,61 @@ Promise.all(['round.json', 'picks', 'notes', 'done', 'sizes'].map(async url => {
   else if (articles[resume.i]) go(resume.i, false, resume.top);
 });
 
-// Preselection: a before/after compare, and every block of a sign-off round, shows its
-// recommendation as a suggestion (dashed). A suggestion is not a pick and is not saved.
-// «Confirm» on the Review page saves all open suggestions at once; the reviewer's own picks stay.
-// Mocks and open questions get no suggestion: there reviewers often pick against the recommendation.
-const isSignoff = () => /sign-?off/i.test(R.title + ' ' + location.pathname);
-const suggest = i => { const b = R.blocks[i]; return !picks[i + 1] && b.recommend && b.options && (b.kind === 'compare' || isSignoff()) ? b.recommend : null; };
-function confirmAll() {
-  const patch = {}; R.blocks.forEach((b, i) => { const s = suggest(i); if (s) patch[i + 1] = picks[i + 1] = s; });
-  Object.keys(patch).forEach(k => updateChoices(k - 1));
-  updateProgress(); renderReview(); return save('picks', patch);
+// A suggestion is the recommendation of a comparison, or of any block in a sign-off round (the server decides which).
+// It shows dashed and is not a pick. Send makes it one, and «Before you send» says how many there are.
+const suggest = i => (!picks[i + 1] && STATE.suggested?.[i + 1]) || null;
+const letterAt = letter => letter.charCodeAt(0) - 65;
+const answerOf = i => picks[i + 1] || suggest(i);
+const decides = i => !!R.blocks[i].options?.length;
+const wide = matchMedia('(min-width: 1280px)');
+
+// On a wide screen the list of everything that waits stays at the left. L hides it, for wide pictures.
+function showList(toggle = false) {
+  const list = document.getElementById('list');
+  if (typeof ForYou === 'undefined') return;
+  let hidden = false;
+  try {
+    hidden = (localStorage.getItem('decide:list') === 'off') !== toggle;
+    if (toggle) localStorage.setItem('decide:list', hidden ? 'off' : 'on');
+  } catch {}
+  const on = wide.matches && !hidden;
+  if (on && !list.classList.contains('fy')) {
+    ForYou.mount(list, { base: '../../../', current: 'r/' + location.pathname.split('/').slice(-3).join('/') }).catch(() => {});
+  }
+  document.body.classList.toggle('with-list', on);
+  layout();
+}
+wide.onchange = () => { if (R) showList(); };
+
+// A sign-off round with several updates starts with one list: what he will see, and what he will not. One tap ships all.
+// «Ship all» and «Hold back» stand only where every line has the answers A «Ship …» (suggested) and B, which is not.
+const hasPicture = b => visuals(b).some(v => v.img || v.src);
+const allShip = all => all.every(i => {
+  const [a, b, more] = R.blocks[i].options.map(o => /^ship\b/i.test(o.name));
+  return a && b === false && more === undefined && STATE.suggested?.[i + 1] === 'A';
+});
+function overview() {
+  const all = R.blocks.map((b, i) => i).filter(decides);
+  if (!STATE.signoff || all.length < 3) return '';
+  const thumb = v => v?.img ? '<img src="' + esc(enc(v.img)) + '" alt="" loading="lazy">' : '';
+  const row = i => {
+    const b = R.blocks[i], pair = b.kind === 'compare' && b.before.img && b.after.img;
+    return '<a class="line" href="#' + (i + 1) + '" onclick="go(' + i + ');return false" data-line="' + i + '"><b class="n"></b><span class="t">' + esc(b.title) +
+      (b.risk === 'risk' ? ' <span class="star">⚠ Risk</span>' : '') + '</span><span class="go" aria-hidden="true">›</span>' +
+      (pair ? '<span class="pair"><small>Before</small><small>After</small>' + thumb(b.before) + thumb(b.after) + '</span>' : '') + '</a>' +
+      '<button class="hold" onclick="hold(' + i + ')">Hold back</button>';
+  };
+  const part = (name, rows) => rows.length ? '<h2>' + name + ' (' + rows.length + ')</h2><div class="lines">' + rows.map(i => '<div>' + row(i) + '</div>').join('') + '</div>' : '';
+  return '<section id="overview"><h1>' + esc(R.title) + '</h1>' +
+    part('You will see these', all.filter(i => hasPicture(R.blocks[i]))) + part('You will not see these', all.filter(i => !hasPicture(R.blocks[i]))) +
+    (allShip(all) ? '<div class="two"><button class="confirm" id="ship" onclick="sendRound()"></button>' +
+      '<button class="confirm alt" onclick="this.closest(&quot;section&quot;).classList.toggle(&quot;holding&quot;)">Hold one back</button></div>'
+      : '<button class="confirm" onclick="showReview()">Check and send</button>') + '</section>';
+}
+// Hold back = the answer B, with the note open for the reason.
+function hold(i) {
+  if (picks[i + 1] !== 'B') pick(i, 'B');
+  go(i); openNote(i);
 }
 
 // All marks of a block share one numbering (1, 2, …), so «arrow 3» is unique per block.
@@ -496,6 +629,8 @@ function visual(v, device, firstMark, caption, open = '') {
 const nearby = new IntersectionObserver(entries => entries.filter(e => e.isIntersecting).forEach(e => {
   nearby.unobserve(e.target);
   e.target.querySelectorAll('img[loading=lazy]').forEach(img => { img.loading = 'eager'; });
+  e.target.dataset.near = 1;
+  sizeFrames(e.target);
 }), { rootMargin: '1500px 0px' });
 
 // Only variants need to refit their neighbours when an image arrives.
@@ -527,6 +662,9 @@ function sizeFrames(root) {
     }
     vis.style.setProperty('--ratio', w / h);
     const s = vis.getBoundingClientRect().width / w;
+    f.style.height = (h * s) + 'px';
+    sizeMarks(vis.id, h / w);
+    if (!f.firstChild && !pane && !f.closest('[data-near]')) return; // a mock loads when its block comes near
     if (!f.firstChild) {
       const fr = document.createElement('iframe');
       fr.src = f.dataset.src; fr.width = w; fr.height = h;
@@ -542,8 +680,7 @@ function sizeFrames(root) {
       });
       f.append(fr);
     }
-    f.style.height = (h * s) + 'px'; f.firstChild.style.transform = 'scale(' + s + ')';
-    sizeMarks(vis.id, h / w);
+    f.firstChild.style.transform = 'scale(' + s + ')';
   });
 }
 function layout(root = document) {
@@ -865,18 +1002,30 @@ function choices(b, i) {
   return label + '<div class="choices" role="group" aria-label="' + esc(b.title) + '">' + b.options.map((o, j) => {
     const l = L(j), picked = picks[i + 1] === l;
     return '<button class="choice' + (picked ? ' on' : suggest(i) === l ? ' sug' : '') + '" aria-pressed="' + picked +
-      '" onclick="pick(' + i + ',\'' + l + '\')"><span class="radio"></span><span><b>' + l + '<span> · ' + esc(o.name) + '</span></b>' +
+      '" onclick="pick(' + i + ',\'' + l + '\')"><span class="radio"></span><span><b>' + l + '<span> · ' + esc(o.name) + '</span>' + (b.recommend === l ? ' <span class="star" title="Recommended">★</span>' : '') + '</b>' +
       (o.desc && b.kind !== 'pick' ? '<small>' + rich(o.desc) + '</small>' : '') + '</span></button>';
   }).join('') + '</div>';
+}
+
+function recommendation(b) {
+  const rec = b.recommend && b.options?.[letterAt(b.recommend)];
+  return rec ? '<div class="call"><span class="star">★ ' + esc(b.recommend) + '</span> ' + rich(b.why || rec.name) + '</div>' : '';
 }
 
 function block(b, i) {
   const k = i + 1, dev = DEVICE[b.device] ? b.device : 'phone', fit = dev === 'phone' ? ' phone' : ' wide';
   const open = j => 'openImage(' + i + ',' + j + ')';
-  const rec = b.recommend && b.options?.[b.recommend.charCodeAt(0) - 65];
   let body = '', n = 1;
+  // The answers come first. What explains them opens with a tap, below.
+  const extra = [...(b.body && b.options?.length ? [{ label: 'Details', body: b.body }] : []), ...(b.details || [])];
+  const more = extra.map((d, j) => {
+    const words = d.body ? d.body.replace(/<[^>]*>/g, ' ').split(/\s+/).length : 0, id = 'more' + k + '-' + j;
+    if (d.file) VIS[id] = { v: d, first: 1 };
+    return '<details class="extra"><summary>' + esc(d.label) + '<span>' + (words > 150 ? Math.round(words / 200) || 1 : '') + (words > 150 ? ' min ' : '') + '›</span></summary>' +
+      (d.file ? '<div class="txt" id="' + id + '"></div>' : '<div class="detail">' + d.body + '</div>') + '</details>';
+  }).join('');
   if (hasVariants(b)) {
-    if (b.body) body = '<div class="detail">' + b.body + '</div>';
+    if (b.body && !b.options?.length) body = '<div class="detail">' + b.body + '</div>';
     body += '<div class="cmp variants' + (b.kind === 'pick' ? '' : ' pictures') + fit + '">' + visuals(b).map((v, j) =>
       visual(v, dev, firstMark(b, j), viewName(b, j), open(j))
     ).join('') + switches(b) + descriptions(b) + '</div>';
@@ -903,9 +1052,11 @@ function block(b, i) {
     }
     body += notes(b.before, 1) + notes(b.after, afterFirst);
   } else {
-    if (b.body) body = '<div class="detail">' + b.body + '</div>';
-    if (b.visual) body += '<div class="solo' + (b.visual.file ? '' : fit) + '">' +
-      visual(b.visual, dev, 1, b.visual.label, b.visual.file ? '' : open(0)) + notes(b.visual, 1) + '</div>';
+    if (b.body && !b.options?.length) body = '<div class="detail">' + b.body + '</div>';
+    const clip = b.visual?.file && b.options?.length; // a phone folds a long file, so the answers stay near
+    if (b.visual) body += '<div class="solo' + (clip ? ' clip' : b.visual.file ? '' : fit) + '">' +
+      visual(b.visual, dev, 1, b.visual.label, b.visual.file ? '' : open(0)) +
+      (clip ? '<button class="unclip" onclick="this.parentNode.classList.remove(&quot;clip&quot;)">Read all</button>' : '') + notes(b.visual, 1) + '</div>';
   }
   const head = b.commit || b.after?.commit || b.visual?.commit || R.commit;
   return '<article data-i="' + i + '"><div class="copy"><div class="by"><b>' + String(k).padStart(2, '0') + '</b>' +
@@ -914,10 +1065,29 @@ function block(b, i) {
     (changed.has(k) ? '<div class="change">Changed since review</div>' : '') +
     '<h2>' + esc(b.title) + '</h2>' + (b.question ? '<div class="q muted">' + rich(b.question) + '</div>' : '') +
     '</div><div class="view">' + body + '</div><div class="actions">' +
-    (rec ? '<div class="call"><span class="star">★ ' + esc(b.recommend) + ' · ' + esc(rec.name) + '</span> ' + rich(b.why) + '</div>' : '') +
-    choices(b, i) + '<div class="end"><details' + (noteText[k] ? ' open' : '') + '><summary>✎ Add note</summary>' +
-    '<textarea aria-label="Note for block ' + k + '" rows="2" placeholder="Note for the agent" oninput="setNote(' + k + ',this.value)">' +
-    esc(noteText[k]) + '</textarea></details><button aria-pressed="' + later.has(k) + '" onclick="markLater(' + k + ',this)">⚑ Mark for later</button></div></div></article>';
+    choices(b, i) + recommendation(b) + '<div class="end"><details class="note"' + (noteText[k] ? ' open' : '') + '><summary onclick="openNote(' + i + ', event)">✎ ' + (noteText[k] ? 'Note' : 'Add note') + '</summary>' +
+    '<textarea aria-label="Note for block ' + k + '" rows="2" placeholder="Note for the agent" oninput="grow(this); setNote(' + k + ',this.value)">' +
+    esc(noteText[k]) + '</textarea></details><button aria-pressed="' + later.has(k) + '" onclick="markLater(' + k + ',this)">⚑ Mark for later</button></div></div>' +
+    (more ? '<div class="extras">' + more + '</div>' : '') + '</article>';
+}
+
+// One tap or T opens the note with the cursor in it. The focus must happen inside the tap, or a phone shows no keyboard.
+function openNote(i, e) {
+  const details = articles[i].querySelector('details.note');
+  if (e && details.open) return; // a tap on an open note closes it
+  e?.preventDefault();
+  if (viewer.open) viewer.close();
+  details.open = true;
+  const field = details.querySelector('textarea');
+  grow(field);
+  field.focus({ preventScroll: true });
+  field.scrollIntoView({ block: 'center' });
+}
+// The field grows with the text. Browsers without field-sizing need the height by hand.
+function grow(field) {
+  if (CSS.supports('field-sizing', 'content')) return;
+  field.style.height = 'auto';
+  field.style.height = Math.min(field.scrollHeight + 2, innerHeight / 2) + 'px';
 }
 
 function markLater(k, button) {
@@ -925,14 +1095,31 @@ function markLater(k, button) {
   button.setAttribute('aria-pressed', later.has(k)); remember();
 }
 
+// The header and the thumb bar say what is left, and what Send would send.
 function updateProgress() {
-  const total = R.blocks.filter(b => b.options?.length).length;
-  const count = R.blocks.filter((b, i) => b.options?.length && picks[i + 1] && !changed.has(i + 1)).length;
+  const all = R.blocks.map((_, i) => i).filter(decides);
+  const count = all.filter(i => picks[i + 1] && !changed.has(i + 1)).length, open = all.length - count;
   const progress = document.getElementById('progress');
-  progress.style.minWidth = (String(total).length * 2 + 1) + 'ch';
-  progress.textContent = count + '/' + total;
-  document.getElementById('next').disabled = count === total;
-  if (viewer.open) viewer.querySelector('.step button:nth-child(2)').disabled = count === total;
+  progress.style.minWidth = (String(all.length).length * 2 + 4) + 'ch';
+  progress.textContent = count + ' of ' + all.length;
+  document.getElementById('next').disabled = !open;
+  if (viewer.open) viewer.querySelector('.step button:nth-child(2)').disabled = !open;
+  const answered = all.filter(answerOf).length, isSent = STATE.sent?.current;
+  document.querySelector('.bar .review').innerHTML = isSent ? 'Sent ✓' : 'Send ' + (answered ? answered + ' answer' + (answered > 1 ? 's' : '') : '') + ' <kbd>⌘ ↵</kbd>';
+  const [, main, total] = document.getElementById('thumb').children;
+  main.textContent = isSent ? 'Sent ✓' : !open || STATE.signoff && !all.some(i => !answerOf(i)) ? 'Check and send' : 'Next open';
+  main.onclick = main.textContent === 'Next open' ? nextOpen : showReview;
+  total.textContent = progress.textContent;
+  document.querySelectorAll('[data-line]').forEach(line => {
+    const i = +line.dataset.line, isHeld = !!picks[i + 1] && picks[i + 1] !== STATE.suggested[i + 1];
+    line.querySelector('.n').textContent = isHeld ? '✕' : i + 1;
+    line.classList.toggle('held', isHeld);
+  });
+  const ship = document.getElementById('ship');
+  if (!ship) return;
+  const held = all.filter(i => answerOf(i) !== 'A').length;
+  ship.textContent = isSent ? 'Sent ✓' : held ? 'Ship ' + (all.length - held) + ', hold ' + held + ' back' : 'Ship all ' + all.length;
+  ship.disabled = !!isSent || all.some(i => changed.has(i + 1));
 }
 
 // A picture in the lower half of the screen can belong to a different block than the feed header.
@@ -952,8 +1139,10 @@ function moveTo(i) {
 
 // Jump only on request. Start after the current block, then wrap to earlier open decisions.
 function nextOpen() {
+  // From the very top, the first block counts too.
+  const from = !viewer.open && articles[0]?.getBoundingClientRect().top > innerHeight / 3 ? -1 : activeBlock();
   for (let step = 1; step <= articles.length; step++) {
-    const i = (activeBlock() + step) % articles.length;
+    const i = (from + step) % articles.length;
     if (R.blocks[i].options?.length && (!picks[i + 1] || changed.has(i + 1))) return moveTo(i);
   }
   showReview();
@@ -988,14 +1177,15 @@ function openImage(i, j) {
   viewer.dataset.i = i;
   viewer.dataset.focus = articles[i].dataset.focus || 0;
   viewer.innerHTML = '<div class="panel-head"><strong>' + (i + 1) + ' / ' + articles.length + ' · ' + esc(b.title) +
-    '</strong><span class="stamp"></span><button class="rounds" onclick="showRounds()">Rounds</button>' +
+    '</strong><span class="stamp"></span>' +
+    (variants || media.some(v => v.marks?.length) ? '<button class="text" onclick="viewer.classList.toggle(&quot;text&quot;)">Text</button>' : '') +
     '<button aria-label="Close image" onclick="viewer.close()">×</button></div>' +
     '<div class="pane ' + esc(device) + (variants ? ' variants' : '') + (variants && b.kind !== 'pick' ? ' pictures' : '') + '">' +
     media.map((v, side) => visual(v, device, firstMark(b, media.length > 1 ? side : j))).join('') +
     '</div>' + (media.length > 1 ? switches(b) : '') +
     '<div class="controls">' + (b.question ? '<div class="q">' + rich(b.question) + '</div>' : '') +
     (variants || media.some(v => v.marks?.length) ? descriptions(b, media, variants) : '') +
-    choices(b, i) + '<div class="step"><button onclick="moveTo(' + (i - 1) + ')"' + (i ? '' : ' disabled') +
+    choices(b, i) + recommendation(b) + '<button class="to-note" onclick="openNote(' + i + ')">✎ ' + (noteText[i + 1] ? 'Note' : 'Add note') + '</button>' + '<div class="step"><button onclick="moveTo(' + (i - 1) + ')"' + (i ? '' : ' disabled') +
     '>← Prev</button><button onclick="nextOpen()">Next open</button><button onclick="moveTo(' + (i + 1) +
     ')"' + (i + 1 === articles.length ? ' disabled' : '') + '>Next →</button></div></div>' +
     '<div class="keys"></div>';
@@ -1008,6 +1198,13 @@ function openImage(i, j) {
   switchSide(media.length > 1 ? j : 0);
   updateKeys();
   layout(viewer);
+  const first = media[media.length > 1 ? j : 0].marks?.[0];
+  if (first) requestAnimationFrame(() => centre(first)); // a phone shows a part of a wide picture: start at the change
+}
+// Scroll the large view on a phone, so that a mark stands in the middle.
+function centre(mark) {
+  const pane = viewer.querySelector('.pane'), fig = viewer.querySelector('.fig:not(.inactive) .vis');
+  if (pane && fig) pane.scrollTo(fig.offsetWidth * mark.x / 100 - pane.clientWidth / 2, fig.offsetHeight * mark.y / 100 - pane.clientHeight / 2);
 }
 
 function switchSide(side, root = viewer, button = null) {
@@ -1055,37 +1252,62 @@ function showReview() {
   if (!review.open) review.showModal();
   placeStatus();
 }
-function renderReview() {
-    const m = review.querySelector('.pane');
-    const outdated = R.blocks.findIndex((b, i) => b.options?.length && changed.has(i + 1));
-    const open = R.blocks.filter((b, i) => suggest(i)).length, signoff = isSignoff() && open;
-    const unpicked = R.blocks.filter((b, i) => b.options && b.options.length && !picks[i + 1] && !suggest(i)).length;
-    m.innerHTML = '<strong>' + esc(R.title) + '</strong> <span class="stamp">' + sha(R.commit ?? '') + '</span>' +
-      R.blocks.map((b, i) => {
-        const p = picks[i + 1], s = suggest(i), o = (p || s) && b.options ? b.options[(p || s).charCodeAt(0) - 65] : null;
-        const answer = o && p ? '<b>' + p + '</b> · ' + esc(o.name) + (b.recommend === p ? ' <span class="star">★</span>' : '')
-          : o ? s + ' · ' + esc(o.name) + ' ★ (suggested)' : b.options?.length ? 'Open' : '';
-        return '<div class="rev"><span>' + String(i + 1).padStart(2, '0') + '</span>' + flag(b) + '<span class="answer">' + answer + '</span>' +
-          '<a href="#' + (i + 1) + '" onclick="go(' + i + ');return false">' + esc(b.title) + (later.has(i + 1) ? ' ⚑ Later' : '') + '</a>' +
-          (changed.has(i + 1) ? '<div class="change">Changed since review</div>' : '') +
-          (noteText[i + 1] ? '<div class="rnote">' + esc(noteText[i + 1]) + '</div>' : '') + '</div>';
-      }).join('') +
-      (open && !signoff ? '<button class="confirm alt" onclick="confirmAll()">Confirm ' + open + ' suggested pick' + (open > 1 ? 's' : '') + '</button>' : '') +
-      (outdated >= 0 ? '<button class="confirm" onclick="go(' + outdated + ')">Review changes</button><p>Pick again on changed blocks before sending.</p>' :
-      '<button class="confirm" onclick="sendRound(' + !!signoff + ')">' + (signoff ? 'Confirm and send' : sentAt ? 'Send again' : 'Send to agent') + '</button>' +
-      '<p class="reply muted">' + (sentAt ? 'Sent ✓ ' + esc(sentAt.slice(11, 16)) + ' – the agent has your answer. Changed something? Send again.'
-        : 'Picks and notes save as you go. Tap ' + (signoff ? 'Confirm and send' : 'Send') + ' when you are done – the agent is waiting for it.' +
-          (unpicked ? ' ' + unpicked + ' block' + (unpicked > 1 ? 's have' : ' has') + ' no pick yet.' : '')) + '</p>');
+// Before Send: what is open, what differs from the suggestion or has a note, and the rest folded. After Send: what happens.
+function renderReview(edit = false) {
+  const pane = review.querySelector('.pane'), foot = review.querySelector('.foot'), title = document.getElementById('review-title');
+  const all = R.blocks.map((_, i) => i), decisions = all.filter(decides), s = STATE.sent;
+  const row = i => {
+    const b = R.blocks[i], letter = answerOf(i), option = letter && b.options?.[letterAt(letter)];
+    return '<a class="line" href="#' + (i + 1) + '" onclick="go(' + i + ');return false"><b class="n">' + (i + 1) + '</b><span class="t">' + esc(b.title) + (later.has(i + 1) ? ' ⚑' : '') +
+      '</span><span class="go" aria-hidden="true">›</span>' + (changed.has(i + 1) ? '<span class="change">Changed since you picked</span>' : '') +
+      (option ? '<span class="rnote">' + letter + ' · ' + esc(option.name) + (STATE.suggested[i + 1] === letter || b.recommend === letter ? ' <span class="star">★</span>' : '') + '</span>' : '') +
+      (noteText[i + 1] ? '<span class="rnote">«' + esc(noteText[i + 1]) + '»</span>' : '') + '</a>';
+  };
+  const lines = rows => '<div class="lines">' + rows.map(i => '<div>' + row(i) + '</div>').join('') + '</div>';
+  const part = (name, rows) => rows.length ? '<h2>' + name + ' (' + rows.length + ')</h2>' + lines(rows) : '';
+  const fold = (name, rows) => rows.length ? '<details class="extra"><summary>' + name + '<span>›</span></summary>' + lines(rows) + '</details>' : '';
+  const answers = n => n + ' answer' + (n === 1 ? '' : 's');
+  const answered = decisions.filter(answerOf), withAnswer = all.filter(i => answerOf(i) || noteText[i + 1]);
+  if (s?.current && !edit) {
+    title.textContent = 'Sent ✓';
+    const time = at => '<time>' + esc(at.slice(11, 16)) + '</time>';
+    const steps = [{ text: 'You sent it', at: s.at, done: true }, s.read ? { text: 'The agent has read it', at: s.read, done: true }
+      : { text: STATE.listening ? 'The agent reads it now' : 'No agent listens now. Write «sent» in its chat.', done: false }, ...STATE.steps];
+    pane.innerHTML = '<p class="muted">' + esc(R.title) + ' · ' + answers(answered.length) + '</p><ol class="steps">' +
+      steps.map(x => '<li class="' + (x.done ? 'done' : 'now') + '"><i>' + (x.done ? '✓' : '') + '</i>' + esc(x.text) + (x.at ? time(x.at) : '') + '</li>').join('') + '</ol>' +
+      (!s.read && !STATE.listening && STATE.thread ? '<p><a href="' + esc(STATE.thread) + '" target="_blank" rel="noopener">Open the chat ↗</a></p>' : '') +
+      '<div class="after"><a class="confirm" hidden></a><a class="confirm alt" href="../../../">Back to «For you»</a></div>' +
+      '<button class="extra" onclick="renderReview(true)">Change an answer<span>›</span></button>' + fold('Your ' + answers(answered.length), withAnswer);
+    foot.innerHTML = '';
+    if (typeof ForYou !== 'undefined') ForYou.next('r/' + location.pathname.split('/').slice(-3).join('/'), 1, { base: '../../../' }).then(next => {
+      const link = pane.querySelector('.after a');
+      if (!next || !link) return;
+      link.href = '../../../' + next.url; link.textContent = 'Next: ' + next.title + ' · ' + next.minutes + ' min'; link.hidden = false;
+    }).catch(() => {});
+    return;
+  }
+  title.textContent = 'Before you send';
+  reviewed = shown();
+  const outdated = decisions.filter(i => changed.has(i + 1)), open = decisions.filter(i => !answerOf(i));
+  const other = all.filter(i => !outdated.includes(i) && !open.includes(i) && (noteText[i + 1] || picks[i + 1] && picks[i + 1] !== R.blocks[i].recommend));
+  const same = decisions.filter(i => ![...outdated, ...open, ...other].includes(i)), untouched = same.filter(i => !picks[i + 1]).length;
+  pane.innerHTML = '<p class="muted">' + esc(R.title) + '</p>' + part('Changed since you picked – pick again', outdated) + part('Still open', open) +
+    part('Different from the suggestion, or with a note', other) +
+    Object.entries(lost).map(([name, note]) => '<h2>The agent removed this question. Your note still goes with your answer.</h2><p><b>' + esc(name) + '</b><br>' + esc(note) + '</p>').join('') +
+    fold(same.length + ' as suggested ★' + (untouched ? ' (' + untouched + ' not touched)' : ''), same);
+  foot.innerHTML = outdated.length ? '<button class="confirm" onclick="go(' + outdated[0] + ')">Look at the changes</button>'
+    : '<button class="confirm" onclick="sendRound()">Send ' + (s ? 'again: ' : '') + answers(answered.length) + ' <kbd>⌘ ↵</kbd></button>' +
+      (open.length ? '<p class="muted">' + (open.length === 1 ? 'One stays' : open.length + ' stay') + ' open. The agent asks again if it needs ' + (open.length === 1 ? 'it' : 'them') + '.</p>' : '');
 }
 
 // The footer and help panel describe the shortcuts available in the active view.
 function shortcuts(includeJump = false) {
-  if (review.open) return [['G', 'Rounds'], ['Esc', 'Close review']];
+  if (review.open) return [['⌘ ↵', 'Send'], ['G', 'All pages'], ['Esc', 'Close']];
   const i = activeBlock(), b = R.blocks[i];
   const keys = [];
   if (articles.length) {
     keys.push(['↑ ↓', 'Blocks']);
-    keys.push(['N', 'Next open']);
+    if (includeJump) keys.push(['N', 'Next open']);
     const last = Math.min(9, articles.length);
     if (includeJump) keys.push([last === 1 ? '1' : '1–' + last, 'Jump']);
   }
@@ -1093,11 +1315,14 @@ function shortcuts(includeJump = false) {
   if (b?.options?.length) keys.push([b.options.length === 1 ? 'A' : 'A–' + L(b.options.length - 1), 'Pick']);
   if (b && blockMarks(b).length) {
     if (!viewer.open || canFlip(b)) keys.push(['M', 'Step marks']);
-    if ((viewer.open ? viewer : articles[i]).querySelector('.vis')) keys.push(['H', 'Marks']);
+    if (includeJump && (viewer.open ? viewer : articles[i]).querySelector('.vis')) keys.push(['H', 'Marks']);
   }
-  if (canFlip(b)) keys.push(['F', viewer.open ? 'Flip' : 'Compare']);
-  keys.push(['G', 'Rounds']);
-  keys.push(viewer.open ? ['Esc', 'Close'] : ['R', 'Review']);
+  if (b && visuals(b).some(v => v.img || v.src)) keys.push(['F', viewer.open && canFlip(b) ? 'Flip' : 'Large']);
+  keys.push(['T', 'Note']);
+  if (includeJump) keys.push(['⌫', 'Clear the pick'], ['G', 'All pages']);
+  if (document.body.classList.contains('with-list')) keys.push(['J K', 'Next page']);
+  if (wide.matches && includeJump) keys.push(['L', 'Show or hide the list']);
+  if (viewer.open) keys.push(['Esc', 'Close']); else if (includeJump) keys.push(['⌘ ↵', 'Send']);
   return keys;
 }
 
@@ -1113,7 +1338,7 @@ function updateKeys() {
 function showHelp() {
   if (!R) return;
   const i = activeBlock();
-  const flip = hasVariants(R.blocks[i]) ? 'Open and cycle through variants' : 'Compare and flip Before / After';
+  const flip = hasVariants(R.blocks[i]) ? 'Open and cycle through variants' : canFlip(R.blocks[i]) ? 'Compare and flip Before / After' : 'Large picture';
   help.querySelector('.pane').innerHTML = (review.open || !articles.length ? '' : '<p>Block ' + (i + 1) + ' · ' + esc(R.blocks[i].title) + '</p>') +
     shortcuts(true).map(([key, label]) => '<p>' + (key === 'F' ? flip : label) +
       '<kbd>' + key + '</kbd></p>').join('') + '<p>Close shortcuts <kbd>Esc</kbd></p>';
@@ -1129,7 +1354,7 @@ async function showRounds() {
   flushNote();
   summaries = null;
   search.value = '';
-  results.textContent = 'Loading rounds…';
+  results.textContent = 'Loading…';
   rounds.showModal();
   search.focus();
   placeStatus();
@@ -1141,7 +1366,7 @@ async function showRounds() {
     summaries = rows;
     filterRounds();
   } catch {
-    if (request === roundRequest) results.textContent = 'Could not load rounds. Close and try again.';
+    if (request === roundRequest) results.textContent = 'The pages did not load. Close and try again.';
   }
 }
 
@@ -1159,7 +1384,7 @@ function filterRounds() {
     }
     return '<button role="option" tabindex="-1" id="round-' + i + '" data-path="' + esc(path) + '">' +
       '<b>' + esc(row.title) + '</b><span class="muted">' + esc(row.detail) + status + '</span></button>';
-  }).join('') || 'No matching rounds';
+  }).join('') || 'No page with this name';
   selectRound(results.firstElementChild);
 }
 
@@ -1205,18 +1430,21 @@ rounds.onkeydown = e => {
 };
 
 // Picks and notes save as per-block patches ({"3": "B"}, null clears), one request at a time, so two open tabs
-// overwrite each other only on the same block. A failed patch stays queued and goes out again with the next save.
+// overwrite each other only on the same block. A patch stays in `queued` until the server has it: it goes out again with
+// the next save, when the network returns, and after a reload (see drafts).
 // Only the latest save sets the status, so «saved ✓» never shows while a newer change is still queued.
 // «saved ✓» fades out after 1.5 s; an error stays until the next good save.
 const queued = { picks: {}, notes: {} }, failed = { picks: false, notes: false };
-const hdrs = () => ({ 'Content-Type': 'application/json', 'X-Round-Rev': REV });
-let stale = false; // the server answered 409: the agent changed the round since this tab loaded it
-const saved = document.getElementById('saved');
+const headOf = b => b.commit || b.after?.commit || b.visual?.commit || R.commit || '';
+const post = (url, body, keepalive = false) => fetch(url, { method: 'POST', keepalive, body,
+  headers: { 'Content-Type': 'application/json', 'X-Round-Rev': REV, 'X-Decide': '2' } });
+const saved = document.getElementById('saved'), news = document.getElementById('news');
 let saving = Promise.resolve(), saveSeq = 0, saveTimer = 0;
 // A pending save may finish while a dialog is open, including help above another panel.
 function placeStatus() {
   const host = [rounds, help, review, viewer].find(dialog => dialog.open) || document.getElementById('nav');
   if (saved.parentNode !== host) host.append(saved);
+  if (news.parentNode !== host) host.append(news);
 }
 help.onclose = review.onclose = placeStatus;
 function showStatus(text, cls) {
@@ -1224,40 +1452,181 @@ function showStatus(text, cls) {
   saved.textContent = text; saved.className = 'saved ' + cls;
   placeStatus();
 }
+// The agent changed the round after this tab loaded it. Nothing typed here gets lost: the reload puts it back.
+function roundChanged(text = 'The agent changed this page. Your answers are kept.') {
+  if (!news.hidden) return;
+  news.hidden = false;
+  news.firstElementChild.textContent = text;
+  placeStatus();
+}
+// Drafts: what the server does not have yet, in localStorage by block title. Each change reads the drafts again and
+// touches only its own, so two tabs of one round do not delete each other's.
+const draftKey = storageKey + ':drafts';
+function drafts(edit) {
+  let all = {};
+  try { all = JSON.parse(localStorage.getItem(draftKey)) || {}; } catch {}
+  if (!edit) return all;
+  edit(all);
+  for (const title in all) if (!Object.keys(all[title]).length) delete all[title];
+  try { if (Object.keys(all).length) localStorage.setItem(draftKey, JSON.stringify(all)); else localStorage.removeItem(draftKey); } catch {}
+}
+function keepDraft(kind, k, value) {
+  const b = R.blocks[k - 1], was = known[kind][k] ?? null, name = letter => letter && b.options[letterAt(letter)]?.name;
+  drafts(all => { (all[b.title] ||= {})[kind] = kind === 'notes' ? { value, was } : { value, option: name(value), was: name(was), head: headOf(b) }; });
+}
+function dropDraft(kind, k, value) {
+  const title = R.blocks[k - 1].title;
+  drafts(all => { if (all[title]?.[kind]?.value === value) delete all[title][kind]; });
+}
+// After a reload the drafts go out again. A pick returns only to the option and the commit it was made for. If the
+// server has a newer answer than the draft knew, save() finds out.
+const lostDrafts = {};
+function restoreDrafts() {
+  for (const [title, { notes, picks: pick }] of Object.entries(drafts())) {
+    const i = R.blocks.findIndex(b => b.title === title), k = i + 1, b = R.blocks[i];
+    if (!b) {
+      if (notes?.value) lost[title] = lostDrafts[title] = notes.value;
+      continue;
+    }
+    if (notes) { known.notes[k] = notes.was; queued.notes[k] = notes.value; setLocal('notes', k, notes.value); }
+    if (!pick) continue;
+    const letter = name => { const j = (b.options || []).findIndex(o => o.name === name); return j < 0 ? null : L(j); };
+    if (pick.head !== headOf(b) || pick.value && !letter(pick.option)) { drafts(all => { delete all[title].picks; }); continue; }
+    known.picks[k] = letter(pick.was); queued.picks[k] = pick.value && letter(pick.option); setLocal('picks', k, queued.picks[k]);
+    keepDraft('picks', k, queued.picks[k]);
+  }
+  if (Object.keys({ ...queued.picks, ...queued.notes }).length) save('picks', {});
+}
+// Show an answer without saving it. Before the page is drawn, only the values change.
+function setLocal(kind, k, value) {
+  const kept = kind === 'picks' ? picks : noteText;
+  if (value) kept[k] = value; else delete kept[k];
+  if (!articles[k - 1]) return;
+  if (kind === 'picks') return updateChoices(k - 1);
+  const field = articles[k - 1].querySelector('textarea');
+  field.value = value || ''; field.closest('details').open = !!value; grow(field);
+}
+// Another device answered the same block since this page last saw it. Its pick stands; two notes become one.
+function newerAnswer(kind, k, theirs) {
+  known[kind][k] = theirs;
+  const mine = kind === 'notes' ? noteText[k] : null;
+  if (mine && mine !== theirs) {
+    const both = !theirs || mine.includes(theirs) ? mine : theirs + '\n' + mine;
+    queued.notes[k] = both; keepDraft('notes', k, both); setLocal('notes', k, both);
+    return save('notes', {});
+  }
+  setLocal(kind, k, theirs);
+  updateProgress();
+  showStatus('block ' + k + ' has an answer from another device', 'show err');
+}
+// The server refuses a page that the agent closed, and a page of an older version.
+async function conflict409(r) {
+  const text = await r.text();
+  roundChanged(text.startsWith('The agent closed') ? text : undefined);
+}
 function save(kind, patch) {
-  Object.assign(queued[kind], patch);
+  for (const k in patch) { queued[kind][k] = patch[k]; keepDraft(kind, k, patch[k]); }
   const n = ++saveSeq;
   if (!saved.classList.contains('err')) showStatus('saving…', 'show'); // a retry keeps the error up until it succeeds
   saving = saving.then(async () => {
-    for (const k of ['picks', 'notes']) {
-      const body = queued[k]; if (!Object.keys(body).length) continue;
-      queued[k] = {};
-      const json = JSON.stringify(body); // keepalive (survives closing the tab) has a 64 KiB budget, so only small patches use it
-      try {
-        const r = await fetch(k, { method: 'POST', headers: hdrs(), keepalive: new Blob([json]).size < 60000, body: json });
-        failed[k] = !r.ok; if (r.status === 409) stale = true;
-      } catch { failed[k] = true; }
-      if (failed[k]) queued[k] = { ...body, ...queued[k] };
+    let conflict = false;
+    for (const kind of ['picks', 'notes']) {
+      const set = { ...queued[kind] }; if (!Object.keys(set).length) { failed[kind] = false; continue; }
+      const json = JSON.stringify({ set, was: Object.fromEntries(Object.keys(set).map(k => [k, known[kind][k] ?? null])) });
+      let newer;
+      try { // keepalive (survives closing the tab) has a 64 KiB budget, so only small patches use it
+        const r = await post(kind, json, new Blob([json]).size < 60000);
+        if (r.status === 409) await conflict409(r);
+        failed[kind] = !r.ok;
+        if (r.ok) ({ newer = {} } = await r.json());
+      } catch { failed[kind] = true; }
+      if (failed[kind]) continue;
+      for (const k in set) {
+        if (queued[kind][k] === set[k]) delete queued[kind][k];
+        dropDraft(kind, k, set[k]);
+        if (k in newer) { conflict = true; newerAnswer(kind, k, newer[k]); } else known[kind][k] = set[k];
+      }
     }
-    if (n !== saveSeq) return;
-    if (failed.picks || failed.notes) return showStatus(stale ? 'round changed – reload!' : 'not saved!', 'show err');
+    if (n !== saveSeq || conflict) return;
+    if (failed.picks || failed.notes) return showStatus('not saved yet', 'show err');
     showStatus('saved ✓', 'show'); saveTimer = setTimeout(() => showStatus('saved ✓', ''), 1500);
   });
   return saving;
 }
-// The Send button: save everything, then tell the agent (`decide wait` returns). In a sign-off round it first confirms the suggestions.
-function sendRound(confirm) {
-  flushNote();
-  (confirm ? confirmAll() : save('picks', {})).then(() => {
-    if (failed.picks || failed.notes) throw new Error('not saved');
-    return fetch('done', { method: 'POST', headers: hdrs(), body: '{}' });
-  }).then(r => { if (r.status === 409) stale = true; if (!r.ok) throw new Error('not sent'); return fetch('done'); }).then(r => r.json()).then(d => { sentAt = d.at; renderReview(); })
-    .catch(() => showStatus(stale ? 'round changed – reload!' : 'not sent!', 'show err'));
+// Take over what changed on the server: answers from another device, and whether the agent read the Send.
+// Returns true if the page now shows something else than before. It runs between two saves, never during one.
+function refresh() {
+  const run = saving.then(async () => {
+    const r = await fetch('state');
+    if (!r.ok) throw new Error('no state');
+    const state = await r.json();
+    if (state.rev !== REV) { roundChanged(); return true; }
+    if (state.closed && !state.sent?.current) roundChanged('The agent closed this page: ' + state.closed);
+    const sentBefore = JSON.stringify(STATE.sent);
+    STATE = state;
+    let changes = false;
+    R.blocks.forEach((_, i) => {
+      for (const [kind, shown] of [['picks', picks], ['notes', noteText]]) {
+        const k = i + 1, theirs = state[kind][k];
+        if (k in queued[kind] || (kind === 'notes' && noteDirty.has(k))) continue;
+        known[kind][k] = theirs ?? null;
+        if ((shown[k] || '') !== (theirs || '')) { setLocal(kind, k, theirs); changes = true; }
+      }
+    });
+    if (JSON.stringify(state.sent) !== sentBefore) updateProgress();
+    if (changes) updateProgress();
+    return changes;
+  });
+  saving = run.catch(() => {});
+  return run;
 }
+function answersChanged() {
+  renderReview();
+  if (news.hidden) showStatus('new answers from another device – check, then send', 'show err');
+}
+// The Send button. The agent gets exactly what this page shows: if another device answered in the meantime, the page
+// shows that answer and waits for a second tap. The open suggestions become picks.
+const shown = () => JSON.stringify([picks, noteText]);
+let sending = false, reviewed = ''; // `reviewed` is what the panel «Before you send» shows
+async function sendRound() {
+  if (sending) return;
+  sending = true;
+  const seen = review.open ? reviewed : shown();
+  flushNote();
+  let ok = false;
+  try {
+    await refresh();
+    await save('picks', {});
+    if (failed.picks || failed.notes) throw new Error('not saved');
+    if (shown() !== seen) return answersChanged();
+    const r = await post('done', JSON.stringify({ picks, notes: noteText, lost: lostDrafts }));
+    if (r.status === 412) return refresh().then(answersChanged);
+    if (r.status === 409) await conflict409(r);
+    if (!r.ok) throw new Error('not sent');
+    ok = true;
+    drafts(all => { for (const title in lostDrafts) delete all[title]; });
+    await refresh().catch(() => {});
+    showStatus('sent ✓', 'show'); saveTimer = setTimeout(() => showStatus('sent ✓', ''), 1500);
+  } catch { showStatus('not sent – try again', 'show err'); }
+  finally { sending = false; }
+  if (ok && !review.open) showReview(); else renderReview();
+}
+// Keep an open page up to date, and try again what did not reach the server.
+async function sync() {
+  if (!R || document.hidden || !news.hidden) return;
+  if (Object.keys({ ...queued.picks, ...queued.notes }).length) return save('picks', {});
+  const now = () => JSON.stringify([STATE.sent, STATE.steps, STATE.listening, STATE.thread]), before = now();
+  const changes = await refresh().catch(() => false);
+  if (review.open && changes) answersChanged();
+  else if (review.open && now() !== before && STATE.sent?.current) renderReview();
+}
+for (const event of ['visibilitychange', 'online', 'focus', 'pageshow']) addEventListener(event, sync);
+setInterval(sync, 15000);
 // Notes save 600 ms after the last key, and at once on a block switch or when the page goes away.
 let noteTimer = 0; const noteDirty = new Set();
 function setNote(k, v) {
   if (v.trim()) noteText[k] = v; else delete noteText[k];
+  if (STATE.sent?.current) { STATE.sent.current = false; updateProgress(); }
   noteDirty.add(k); clearTimeout(noteTimer); noteTimer = setTimeout(flushNote, 600);
 }
 function flushNote() {
@@ -1268,7 +1637,8 @@ addEventListener('pagehide', flushNote);
 // Update only the controls. Replacing the feed would reset mocks, folded lines and the scroll position.
 function pick(i, letter) {
   const k = i + 1;
-  if (picks[k] === letter && !changed.has(k)) delete picks[k]; else picks[k] = letter;
+  if (letter) picks[k] = letter; else delete picks[k];
+  if (STATE.sent) STATE.sent.current = false;
   changed.delete(k);
   const status = articles[i].querySelector('.change');
   if (status) status.textContent = 'Reviewed again';
@@ -1325,7 +1695,7 @@ async function go(i, push = true, top = null) {
 function positionBlock(i, push = true, top = null) {
   const focused = document.activeElement.closest('article');
   if (focused && focused !== articles[i]) document.activeElement.blur();
-  if (push && location.hash !== '#' + (i + 1)) history.pushState(null, '', '#' + (i + 1));
+  if (push && location.hash !== '#' + (i + 1)) history.replaceState(null, '', '#' + (i + 1));
   if (top === null) articles[i].scrollIntoView();
   else scrollBy(0, articles[i].getBoundingClientRect().top - top);
   cur = i; jumpY = scrollY; updateKeys();
@@ -1351,7 +1721,12 @@ function setFocus(i, n) {
     root.querySelectorAll('[data-n]').forEach(el => el.classList.toggle('on', +el.dataset.n === focus));
     root.querySelectorAll('.vis').forEach(el => el.classList.toggle('dim', !!focus));
   }
-  if (focus && viewer.open) viewer.querySelector('.descriptions .notes .on')?.scrollIntoView({ block: 'nearest' });
+  if (focus) a.querySelector('.clip')?.classList.remove('clip');
+  if (focus && viewer.open) {
+    viewer.querySelector('.descriptions .notes .on')?.scrollIntoView({ block: 'nearest' });
+    const mark = blockMarks(R.blocks[i])[focus - 1];
+    if (mark.x !== undefined) centre(mark);
+  }
   if (focus && !viewer.open) {
     const target = a.querySelector('.mark.on, .b.on') || a.querySelector('.notes .on');
     const rect = target?.getBoundingClientRect();
@@ -1377,23 +1752,30 @@ function stepSide(i, step) {
 }
 
 function onShortcut(e) {
-  if (!R || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('textarea, input, select')) return;
-  if (help.open || rounds.open || e.isComposing) return;
+  if (!R || e.isComposing || help.open || rounds.open) return;
+  // ⌘ Enter: first the check, then Send. It works from inside a note too.
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); return review.open && review.querySelector('.foot .confirm') ? sendRound() : showReview(); }
+  if (e.key === 'Escape' && e.target.closest?.('textarea')) { e.preventDefault(); return e.target.blur(); }
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('textarea, input, select')) return;
   const i = activeBlock(), b = R.blocks[i], k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (k === 'g') { e.preventDefault(); showRounds(); return; }
   if (k === '?') { e.preventDefault(); showHelp(); return; }
   if ((k === 'Enter' || k === ' ') && e.target.closest('button, a, summary')) return;
   if (review.open) return;
   if (!articles.length && k !== '0' && k !== 'r') return;
-  if (k === 'h' || k === ' ') {
+  if (k === 'h') {
     if (!(viewer.open ? viewer : articles[i]).querySelector('.vis')) return;
     document.body.classList.toggle('nomarks');
   }
   else if (/^[a-e]$/i.test(k) && b?.options?.[k.toUpperCase().charCodeAt(0) - 65]) pick(i, k.toUpperCase());
+  else if (k === 'Backspace' && picks[i + 1]) pick(i, null);
+  else if (k === 't') openNote(i);
+  else if (k === 'l' && wide.matches) showList(true);
+  else if ((k === 'j' || k === 'k') && typeof ForYou !== 'undefined') openPage(k === 'j' ? 1 : -1);
   else if (k === 'n') nextOpen();
-  else if (k === 'f' && canFlip(b)) {
-    if (!viewer.open) openImage(i);
-    else switchSide((Number(viewer.dataset.side) + 1) % visuals(b).length);
+  else if (k === 'f' && b && visuals(b).some(v => v.img || v.src)) {
+    if (!viewer.open) openImage(i, canFlip(b) ? undefined : visuals(b).findIndex(v => v.img || v.src));
+    else if (canFlip(b)) switchSide((Number(viewer.dataset.side) + 1) % visuals(b).length);
   } else if (k === 'm') {
     if (!b || !blockMarks(b).length || (viewer.open && !canFlip(b))) return;
     const step = e.shiftKey ? -1 : 1;
@@ -1415,12 +1797,24 @@ function onShortcut(e) {
   e.preventDefault();
 }
 addEventListener('keydown', onShortcut);
-// Swipe left/right between blocks (nothing on the page scrolls sideways, so a sideways swipe is free).
-let tx0 = null;
-addEventListener('touchstart', e => { tx0 = [e.touches[0].clientX, e.touches[0].clientY]; }, { passive: true });
+// The next or previous page of the list. Everything must be saved first.
+async function openPage(step) {
+  flushNote();
+  await save('picks', {});
+  const next = await ForYou.next('r/' + location.pathname.split('/').slice(-3).join('/'), step, { base: '../../../' });
+  if (next && !failed.picks && !failed.notes) { remember(); location.assign('../../../' + next.url); }
+}
+// A sideways swipe on a picture shows its other side: Before and After, or the next variant. After the last comes the first.
+let swipe = null;
+addEventListener('touchstart', e => {
+  const cmp = e.touches.length === 1 && !viewer.open && e.target.closest('.cmp');
+  swipe = cmp && { cmp, x: e.touches[0].clientX, y: e.touches[0].clientY };
+}, { passive: true });
 addEventListener('touchend', e => {
-  if (!tx0 || viewer.open || review.open || help.open || rounds.open) return; const dx = e.changedTouches[0].clientX - tx0[0], dy = e.changedTouches[0].clientY - tx0[1];
-  if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) go(cur + (dx < 0 ? 1 : -1));
+  if (!swipe || !swipe.cmp.querySelector('.tabs')?.offsetParent) return;
+  const dx = e.changedTouches[0].clientX - swipe.x, dy = e.changedTouches[0].clientY - swipe.y;
+  const root = swipe.cmp, count = root.querySelectorAll('.fig').length;
+  if (Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(dy)) switchSide((+root.dataset.side + (dx < 0 ? 1 : count - 1)) % count, root);
 }, { passive: true });
 // A resize moves the page under the target of a jump. The target stays the active block.
 addEventListener('resize', () => { if (R) { layout(); if (jumpY !== undefined) jumpY = scrollY; track(); } });

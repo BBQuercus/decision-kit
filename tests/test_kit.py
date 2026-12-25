@@ -2,9 +2,11 @@
 
 import json
 import shutil
+import struct
 import threading
 import urllib.error
 import urllib.request
+import zlib
 from collections.abc import Iterator
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -48,6 +50,7 @@ def test_risk_label_must_be_explicit(rounds: Path) -> None:
         (lambda s: s["blocks"][0].update(before={"img": "loss.svg"}), "both be text files"),
         (lambda s: s["blocks"][0].update(before={"file": "../../x.py"}), "not found in the round folder"),
         (lambda s: s["blocks"][2]["visual"].update(file="slow_query.sql"), "one of img/src/file"),
+        (lambda s: s["blocks"][0]["options"][0].pop("name"), "option A: needs 'name'"),
     ],
 )
 def test_check_catches_bad_text_visuals(rounds: Path, change, error: str) -> None:
@@ -82,20 +85,60 @@ def test_check_covers_several_pictures_wide_images_and_one_word_marks(rounds: Pa
     assert any("2-4 images" in e for e in errors) and any("not a text file" in e for e in errors), errors
 
 
-def test_check_warns_about_long_questions_and_full_commit_ids(rounds: Path) -> None:
+def test_check_warns_about_long_texts_and_full_commit_ids(rounds: Path) -> None:
     rdir, sha = rounds / "demo" / "tour", "0123456789" * 4
     link = f'<a href="https://example.org/{sha}">{sha[:7]}</a>'
     texts = [
-        {"question": "<b>x</b>" * 400},
-        {"question": "x" * 401},
+        {"question": "<b>word</b> " * 100, "details": [{"label": "Proof", "body": "word " * 500}]},
+        {"question": "word " * 60, "why": "word " * 60},
         {"why": f"See {sha}."},
         {"body": link + "x" * 120},
     ]
-    blocks = [{"kind": "info", "title": "Text", "body": "y" * 120} | t for t in texts]
+    blocks = [{"kind": "info", "title": f"Text {i}", "body": "y" * 120} | t for i, t in enumerate(texts)]
     edit_spec(rdir, lambda s: s.update(blocks=blocks))
     errors, warns = cli.check_round(rdir)
     assert not errors
-    assert len(warns) == 2 and "block 2: the question has 401" in warns[0] and "block 3: a full commit" in warns[1]
+    assert len(warns) == 2 and "block 2: 123 words in view" in warns[0] and "block 3: a full commit" in warns[1]
+
+
+def png(path: Path, square: int) -> None:
+    """A 200×200 black picture with a white square in the corner."""
+    rows = b"".join(b"\0" + bytes(255 if max(x, y) < square else 0 for x in range(200)) for y in range(200))
+    parts = (
+        (b"IHDR", struct.pack(">IIBBBBB", 200, 200, 8, 0, 0, 0, 0)),
+        (b"IDAT", zlib.compress(rows)),
+        (b"IEND", b""),
+    )
+    chunks = (
+        struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data)) for kind, data in parts
+    )
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"".join(chunks))
+
+
+def test_check_compares_the_two_pictures_of_a_pair(rounds: Path) -> None:
+    rdir = rounds / "demo" / "tour"
+    for name, square in (("old", 0), ("same", 0), ("spot", 6), ("half", 140)):
+        png(rdir / f"{name}.png", square)
+    with (rdir / "same.png").open("ab") as f:
+        f.write(b"other bytes, same picture")
+    mark = [{"x": 1, "y": 1, "text": "White square"}]
+    blocks = [
+        {"kind": "compare", "title": name, "before": {"img": "old.png"}, "after": {"img": f"{name}.png", "marks": mark}}
+        for name in ("same", "spot", "half")
+    ]
+    edit_spec(rdir, lambda s: s.update(blocks=blocks))
+    errors, warns = cli.check_round(rdir)
+    assert errors == ["block 1: before and after are the same picture, but a mark says «changed»"]
+    assert len(warns) == 1 and "block 2: only 0.09 % of the picture changed" in warns[0]
+
+
+def test_check_warns_about_a_last_sign_off_that_can_contradict_the_others(rounds: Path) -> None:
+    rdir = rounds / "demo" / "tour"
+    ship = [{"name": "Ship it"}, {"name": "Needs changes"}]
+    ask = {"kind": "question", "question": "Ok?", "recommend": "A", "why": "Tested.", "options": ship}
+    edit_spec(rdir, lambda s: s.update(blocks=[ask | {"title": "Login"}, ask | {"title": "Sign-off"}]))
+    errors, warns = cli.check_round(rdir)
+    assert not errors and len(warns) == 1 and "block 2: other blocks ask to ship already" in warns[0]
 
 
 def test_check_warns_about_codes_in_the_text_the_human_reads(rounds: Path) -> None:
@@ -107,7 +150,7 @@ def test_check_warns_about_codes_in_the_text_the_human_reads(rounds: Path) -> No
         {"question": "Fix data/results.csv:42?"},
         {"question": "Open https://example.sh:443/r at 14:30?"},
     ]
-    blocks = [{"kind": "info", "title": "Map", "body": "y" * 120} | t for t in texts]
+    blocks = [{"kind": "info", "title": f"Map {i}", "body": "y" * 120} | t for i, t in enumerate(texts)]
     edit_spec(rdir, lambda s: s.update(blocks=blocks, project="shop", title="Round for shop-7"))
     _, warns = cli.check_round(rdir)
     found = ["round: shop-7 ", "block 1: ui/map.tsx:210 ", "block 3: shop-1234 ", "block 4: data/results.csv:42 "]
@@ -158,23 +201,42 @@ def server(rounds: Path) -> Iterator[str]:
 
 
 def post(url: str, body: object, **headers: str) -> int:
-    req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json", **headers})
+    kit = {"Content-Type": "application/json", "X-Decide": "2"}
+    req = urllib.request.Request(url, json.dumps(body).encode(), kit | headers)
     try:
         return urllib.request.urlopen(req).status
     except urllib.error.HTTPError as e:
         return e.code
 
 
+def state(url: str) -> dict:
+    return json.load(urllib.request.urlopen(url + "state"))
+
+
+def save(url: str, kind: str, new: dict, was: dict | None = None, **headers: str) -> int:
+    """Autosave as a page that is up to date, or as one that last saw `was`."""
+    seen = state(url)
+    return post(
+        url + kind, {"set": new, "was": seen[kind] if was is None else was}, **{"X-Round-Rev": seen["rev"]} | headers
+    )
+
+
+def send(url: str, seen: dict | None = None) -> int:
+    """Tap Send on a page that is up to date, or on one that still shows `seen`."""
+    seen = seen or state(url)
+    return post(url + "done", {"picks": seen["picks"], "notes": seen["notes"]}, **{"X-Round-Rev": seen["rev"]})
+
+
 def test_round_search_shares_progress_with_index_without_exposing_answers(rounds: Path, server: str) -> None:
-    assert post(server + "picks", {"1": "A"}) == 200
-    assert post(server + "notes", {"1": "My private note"}) == 200
-    assert post(server + "done", {}) == 200
+    assert save(server, "picks", {"1": "A"}) == 200
+    assert save(server, "notes", {"1": "My private note"}) == 200
+    assert send(server) == 200
     url = server.split("/r/")[0] + "/rounds.json"
     (row,) = json.loads(urllib.request.urlopen(url).read())
     assert set(row) == {"path", "title", "detail"}
     assert row["path"] == "r/demo/tour/"
     assert row["title"] == "Decision kit tour"
-    assert row["detail"].endswith("1/6 picked · sent")
+    assert row["detail"].endswith("3/6 picked · sent")  # Send confirms the two other comparisons
     assert row["detail"] in cli.index_html()
     edit_spec(rounds / "demo" / "tour", lambda spec: spec.update(commit="updated"))
     (updated,) = json.loads(urllib.request.urlopen(url).read())
@@ -199,9 +261,9 @@ def test_round_search_skips_broken_and_disappearing_rounds(rounds: Path, monkeyp
 
 
 def test_notes_autosave_and_picks_print_them(rounds: Path, server: str, capsys: pytest.CaptureFixture[str]) -> None:
-    assert post(server + "picks", {"1": "B"}) == 200
-    assert post(server + "notes", {"1": "Cap the back-off at 4 s.", "2": "  "}) == 200
-    assert post(server + "notes", {"1": 3}) == 400
+    assert save(server, "picks", {"1": "B"}) == 200
+    assert save(server, "notes", {"1": "Cap the back-off at 4 s.", "2": "  "}) == 200
+    assert save(server, "notes", {"1": 3}) == 400
     assert json.loads((rounds / "demo" / "tour" / "notes.json").read_text()) == {"1": "Cap the back-off at 4 s."}
     cli.cmd_picks(type("A", (), {"dir": rounds / "demo" / "tour"}))
     out = capsys.readouterr().out
@@ -214,6 +276,16 @@ def test_diff_endpoint_serves_only_files_in_the_round(server: str) -> None:
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(server + "diff?by=lines&a=../../../etc/passwd&b=client_after.py")
     assert e.value.code == 404
+
+
+def test_a_picture_is_sent_again_only_after_a_change(rounds: Path, server: str) -> None:
+    first = urllib.request.urlopen(server + "loss.svg")
+    seen = {"If-None-Match": first.headers["ETag"]}
+    assert first.headers["Cache-Control"] == "no-cache"  # the browser asks each time
+    with pytest.raises(urllib.error.HTTPError, match="304"):
+        urllib.request.urlopen(urllib.request.Request(server + "loss.svg", headers=seen))
+    (rounds / "demo/tour/loss.svg").write_text("<svg/>")
+    assert urllib.request.urlopen(urllib.request.Request(server + "loss.svg", headers=seen)).read() == b"<svg/>"
 
 
 def test_sizes_lists_the_pictures_of_a_round(rounds: Path, server: str) -> None:
@@ -230,10 +302,10 @@ def test_sizes_lists_the_pictures_of_a_round(rounds: Path, server: str) -> None:
 
 
 def test_saves_are_per_block_patches_and_only_same_origin(rounds: Path, server: str) -> None:
-    assert post(server + "picks", {"1": "A", "2": "B"}) == 200
-    assert post(server + "picks", {"2": None, "3": "A"}) == 200  # another tab: clears 2, sets 3, keeps 1
+    assert save(server, "picks", {"1": "A", "2": "B"}) == 200
+    assert save(server, "picks", {"2": None, "3": "A"}) == 200  # another tab: clears 2, sets 3, keeps 1
     assert json.loads((rounds / "demo" / "tour" / "picks.json").read_text()) == {"1": "A", "3": "A"}
-    assert post(server + "picks", {"1": "C"}, **{"Sec-Fetch-Site": "cross-site"}) == 403
+    assert save(server, "picks", {"1": "C"}, **{"Sec-Fetch-Site": "cross-site"}) == 403
     assert post(server + "data/x.json", {}, **{"Sec-Fetch-Site": "same-site"}) == 403
 
 
@@ -241,42 +313,133 @@ def test_changed_commits_follow_individual_picks(rounds: Path, server: str, caps
     rdir = rounds / "demo" / "tour"
     edit_spec(rdir, lambda s: s["blocks"][0]["after"].update(commit="first"))
     edit_spec(rdir, lambda s: s["blocks"][1].update(commit="other"))
-    assert post(server + "picks", {"1": "A", "2": "B", "3": "A"}) == 200
-    assert post(server + "notes", {"1": "Review the timeout."}) == 200
+    assert save(server, "picks", {"1": "A", "2": "B", "3": "A"}) == 200
+    assert save(server, "notes", {"1": "Review the timeout."}) == 200
     edit_spec(rdir, lambda s: s.update(commit="next"))
     edit_spec(rdir, lambda s: s["blocks"][0]["after"].update(commit="second"))
     rev = urllib.request.urlopen(server + "round.json").headers["X-Round-Rev"]
-    assert post(server + "done", {}, **{"X-Round-Rev": rev}) == 409
+    assert send(server) == 409
     assert not (rdir / "done.json").exists()
     assert "1/6 picked" in cli.index_html()
     cli.cmd_picks(type("A", (), {"dir": rdir}))
     assert "1 Backend: retries in fetch(): –\n  note: Review the timeout.\n" in capsys.readouterr().out
-    with urllib.request.urlopen(server + "picks") as response:
-        assert response.headers["X-Round-Rev"] == rev
-        assert response.headers["X-Changed-Blocks"] == "1,3"
-        assert json.load(response) == {"1": "A", "2": "B", "3": "A"}
-    assert post(server + "picks", {"1": "A", "3": None}) == 200
-    assert not urllib.request.urlopen(server + "picks").headers.get("X-Changed-Blocks")
-    assert post(server + "done", {}) == 200
+    seen = state(server)
+    assert (seen["rev"], seen["changed"], seen["picks"]) == (rev, ["1", "3"], {"1": "A", "2": "B", "3": "A"})
+    assert save(server, "picks", {"1": "A", "3": None}) == 200
+    assert not state(server)["changed"]
+    assert send(server) == 200
 
 
 def test_send_ends_decide_wait_with_what_was_sent(rounds: Path, server: str, capsys) -> None:
     rdir = rounds / "demo" / "tour"
     args = type("A", (), {"dir": rdir, "timeout": 0.5})
-    assert post(server + "picks", {"1": "A"}) == 200
+    assert save(server, "picks", {"1": "A"}) == 200
     assert cli.cmd_wait(args) == 3  # nothing sent yet
-    assert post(server + "done", {}) == 200
-    assert post(server + "picks", {"1": "B"}) == 200  # changed after Send, not sent again
+    assert send(server) == 200
+    assert save(server, "picks", {"1": "B"}) == 200  # changed after Send, not sent again
+    assert state(server)["sent"]["read"] is None
     assert cli.cmd_wait(args) == 0
     assert "1 Backend: retries in fetch(): A – Ship it" in capsys.readouterr().out
+    assert state(server)["sent"]["read"]
     assert post(server + "done", {}, **{"X-Round-Rev": "0ld"}) == 409  # a tab of an older version of the round
-    rev = urllib.request.urlopen(server + "round.json").headers["X-Round-Rev"]
-    late = (rdir / "done.json").read_text()
+
+
+def test_check_keeps_the_send_of_an_unchanged_round_and_resets_it_after_a_change(rounds: Path, server: str) -> None:
+    rdir = rounds / "demo" / "tour"
+    args = type("A", (), {"dir": rdir, "timeout": 0.1})
+    assert cli.cmd_check(args) == 0
+    assert send(server) == 200
+    rev, late = state(server)["rev"], (rdir / "done.json").read_text()
+    assert cli.cmd_wait(args) == 0
+    assert cli.cmd_check(args) == 0 and cli.cmd_wait(args) == 0  # nothing changed: the answer still counts
+    (rdir / "loss.svg").write_text((rdir / "loss.svg").read_text() + "\n")
     assert cli.cmd_check(args) == 0  # a new version of the round waits for a new Send …
-    assert not (rdir / "done.json").exists()
+    assert cli.cmd_wait(args) == 3
     (rdir / "done.json").write_text(late)  # a Send of the old version that lands after the check
     assert cli.cmd_wait(args) == 3
-    assert post(server + "done", {}, **{"X-Round-Rev": rev}) == 409  # … even if only a screenshot changed
+    assert save(server, "picks", {}, **{"X-Round-Rev": rev}) == 409  # … even if only a screenshot changed
+
+
+def test_check_never_drops_an_answer_that_no_agent_has_read(rounds: Path, server: str, capsys) -> None:
+    rdir = rounds / "demo" / "tour"
+    args = type("A", (), {"dir": rdir, "timeout": 0.1})
+    assert save(server, "picks", {"1": "B"}) == 200
+    assert send(server) == 200
+    edit_spec(rdir, lambda s: s.update(title="New title"))
+    assert cli.cmd_check(args) == 1
+    assert "no agent has read it" in (out := capsys.readouterr().out) and "B – Needs changes" in out
+    assert cli.cmd_check(args) == 0  # read now, so the new version may go out
+
+
+def test_send_counts_only_for_the_answers_the_page_shows(rounds: Path, server: str) -> None:
+    """A phone that was open before must not turn «Needs changes» from the desktop into «Ship it»."""
+    old_phone = state(server)
+    assert old_phone["suggested"]["1"] == "A"
+    assert save(server, "picks", {"1": "B"}) == 200  # the desktop
+    assert send(server, old_phone) == 412
+    assert save(server, "picks", {"1": "A"}, was={}) == 200  # an autosave of the phone, or a repeated one
+    assert state(server)["picks"] == {"1": "B"} and state(server)["sent"] is None
+    assert post(server + "picks", {"1": "A"}, **{"X-Decide": "1"}) == 409  # a page of an older kit must reload
+    assert send(server) == 200
+    assert state(server)["picks"]["1"] == "B"  # Send confirms suggestions only where no pick is
+
+
+def test_check_cannot_drop_a_send_that_arrives_meanwhile(rounds: Path, server: str, monkeypatch) -> None:
+    rdir = rounds / "demo" / "tour"
+    seen, replies, files_token = state(server), [], cli.files_token
+    tap = threading.Thread(target=lambda: replies.append(send(server, seen)))
+
+    def token_while_he_taps_send(folder: Path) -> str:
+        tap.start()  # check has seen no Send, and is about to start a new version
+        tap.join(0.3)
+        return files_token(folder)
+
+    monkeypatch.setattr(cli, "files_token", token_while_he_taps_send)
+    assert cli.cmd_check(type("A", (), {"dir": rdir})) == 0
+    tap.join()
+    assert replies == [409] and not cli.sent_answer(rdir)  # refused, so the page says «not sent»; never «sent» and gone
+
+
+def test_answers_from_before_titles_were_saved_stay_on_their_block(rounds: Path, server: str) -> None:
+    rdir = rounds / "demo" / "tour"
+    (rdir / "picks.json").write_text('{"1": "B"}')
+    (rdir / "notes.json").write_text('{"1": "Login still loops."}')
+    (rdir / ".picked-commits.json").write_text('{"1": "abc1234"}')
+    cli.adopt_old_answers()  # runs when the server starts
+    question = {"kind": "question", "title": "New one", "options": [{"name": "Yes"}, {"name": "No"}]}
+    edit_spec(rdir, lambda s: s["blocks"].insert(0, question))
+    seen = state(server)
+    assert (seen["picks"], seen["notes"]) == ({"2": "B"}, {"2": "Login still loops."})
+
+
+def test_answers_follow_their_block_and_option(rounds: Path, server: str, capsys) -> None:
+    rdir = rounds / "demo" / "tour"
+    args = type("A", (), {"dir": rdir})
+    assert save(server, "picks", {"1": "B", "2": "A"}) == 200
+    assert save(server, "notes", {"1": "Login still loops.", "2": "Keep the button."}) == 200
+    question = {"kind": "question", "title": "New one", "options": [{"name": "Yes"}, {"name": "No"}]}
+    edit_spec(rdir, lambda s: s["blocks"].insert(0, question))
+    edit_spec(rdir, lambda s: s["blocks"][1]["options"].reverse())
+    assert (state(server)["picks"], state(server)["notes"]["2"]) == ({"2": "A", "3": "A"}, "Login still loops.")
+    cli.cmd_picks(args)
+    assert "1 New one: –\n2 Backend: retries in fetch(): A – Needs changes" in capsys.readouterr().out
+
+    assert save(server, "picks", {"1": "B"}) == 200  # a save after the move keeps every answer on its block
+    edit_spec(rdir, lambda s: s["blocks"].pop(1))
+    seen = state(server)
+    assert seen["picks"] == {"1": "B", "2": "A"}
+    assert seen["lost"] == {"Backend: retries in fetch()": "Login still loops."}
+    assert save(server, "notes", {"1": "ok"}) == 200
+    cli.cmd_picks(args)
+    assert "(removed block) Backend: retries in fetch(): –\n  note: Login still loops." in capsys.readouterr().out
+    assert save(server, "picks", {"99": "A"}) == 400
+
+
+def test_check_refuses_two_blocks_with_one_title(rounds: Path) -> None:
+    rdir = rounds / "demo" / "tour"
+    edit_spec(rdir, lambda s: s["blocks"][1].update(title=s["blocks"][0]["title"]))
+    errors, _ = cli.check_round(rdir)
+    assert len(errors) == 1 and "several blocks are named" in errors[0]
 
 
 def test_a_round_that_links_outside_the_rounds_folder_is_not_served(

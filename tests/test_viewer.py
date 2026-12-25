@@ -4,14 +4,14 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
+from playwright.sync_api import sync_playwright
 
-playwright = pytest.importorskip("playwright.sync_api")
 APP = Path(__file__).parents[1] / "src/decision_kit/web/app.html"
 
 
 @pytest.fixture(scope="module")
 def browser():
-    with playwright.sync_playwright() as pw:
+    with sync_playwright() as pw:
         with pw.chromium.launch() as chromium:
             yield chromium
 
@@ -31,8 +31,9 @@ def load(page, blocks, sizes=None):
             return route.fulfill(json={"title": "Layouts", "blocks": blocks})
         elif path == "sizes":
             return route.fulfill(json=sizes or {})
-        elif path == "notes":
-            return route.fulfill(json={"1": "Draft"})
+        elif path == "state":
+            answers = {"picks": {}, "notes": {"1": "Draft"}, "lost": {}, "changed": [], "suggested": {}}
+            return route.fulfill(json={"rev": "", "sent": None, "signoff": False, **answers})
         elif path.endswith(".svg"):
             svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="390" height="{path[:-4]}"/>'
             return route.fulfill(body=svg, content_type="image/svg+xml")
@@ -40,6 +41,7 @@ def load(page, blocks, sizes=None):
             return route.fulfill(body="<p>Mock body</p><input>", content_type="text/html")
         return route.fulfill(json={})
 
+    page.set_default_timeout(15000)
     page.route("**/*", respond)
     page.goto("https://viewer.invalid/r/test/layouts/")
     page.wait_for_selector("article")
@@ -68,6 +70,7 @@ def test_viewing_variants_keeps_the_frame_and_answer_separate(browser, touch):
         return box["x"], box["y"], box["width"], root.locator(".tabs").bounding_box()["y"]
 
     feed = page.locator("article")
+    page.wait_for_function("[...document.querySelectorAll('article img')].every(i => i.naturalWidth)")
     initial = frame(feed)
     activate(feed.get_by_role("button", name="View B"))
     assert frame(feed) == pytest.approx(initial, abs=1)
@@ -77,6 +80,8 @@ def test_viewing_variants_keeps_the_frame_and_answer_separate(browser, touch):
         page.keyboard.press("f")
     assert viewer.locator(".tabs [aria-pressed=true]").inner_text() == "B"
     mock = viewer.frame_locator("iframe").first
+    page.wait_for_function("[...viewer.querySelectorAll('img')].every(i => i.naturalWidth)")
+    page.evaluate("new Promise(requestAnimationFrame)")  # the frame takes its final size when the pictures are there
     enlarged = frame(viewer)
     field = mock.locator("input")
     field.fill("proo")
@@ -84,6 +89,9 @@ def test_viewing_variants_keeps_the_frame_and_answer_separate(browser, touch):
     assert field.input_value() == "proof"
     activate(viewer.get_by_role("button", name="View E"))
     assert frame(viewer) == pytest.approx(enlarged, abs=1)
+    if touch:  # the picture has the whole screen until he asks for the text
+        assert not viewer.get_by_text("Extra rows").is_visible()
+        viewer.get_by_role("button", name="Text").tap()
     assert viewer.get_by_text("Extra rows").is_visible()
     assert viewer.locator(".mark text:visible").text_content() == "2"
     page.keyboard.press("m")
@@ -104,15 +112,15 @@ def test_viewing_variants_keeps_the_frame_and_answer_separate(browser, touch):
     assert feed.locator("textarea").input_value() == "Draft"
     assert feed.locator(".tabs [aria-pressed=true]").inner_text() == "C"
     page.evaluate("saving")
-    assert writes == [("picks", {"1": "B"})]
+    assert writes == [("picks", {"set": {"1": "B"}, "was": {"1": None}})]
     feed.locator("textarea").fill("")
     page.keyboard.type("feedback")
     activate(feed.locator(".shot:visible"))
     page.keyboard.press("f")
     page.keyboard.press("r")
-    assert page.locator("#review .rnote").inner_text() == "feedback"
+    assert page.locator("#review .rnote").last.inner_text() == "«feedback»"
     page.evaluate("saving")
-    assert writes[1:] == [("notes", {"1": "feedback"})]
+    assert writes[1:] == [("notes", {"set": {"1": "feedback"}, "was": {"1": "Draft"}})]
     page.close()
 
 
@@ -129,8 +137,8 @@ def test_flip_keeps_before_after_and_skips_mixed_picks(browser):
         assert page.locator("#viewer .tabs [aria-pressed=true]").inner_text() == side
     page.keyboard.press("ArrowDown")
     page.wait_for_selector(".cards .txt")
-    page.keyboard.press("f")
-    assert not page.locator("#viewer").is_visible()
+    page.keyboard.press("f")  # the one picture of a mixed block opens too, without a switch
+    assert page.locator("#viewer").is_visible() and not page.locator("#viewer .tabs").count()
     assert not writes
     page.close()
 
@@ -277,7 +285,7 @@ def test_a_question_flips_through_its_pictures_without_an_answer(browser):
     assert not writes
     page.keyboard.press("b")
     page.evaluate("saving")
-    assert writes == [("picks", {"1": "B"})]
+    assert writes == [("picks", {"set": {"1": "B"}, "was": {"1": None}})]
     page.close()
 
 
@@ -346,4 +354,42 @@ def test_a_resize_keeps_the_target_of_a_jump_active(browser):
     page.set_viewport_size({"width": 1280, "height": 900})
     page.evaluate("new Promise(done => setTimeout(done, 200))")  # a late scroll event must not change it either
     assert page.locator("#keys b").inner_text() == "Block 3"
+    page.close()
+
+
+def test_a_swipe_on_a_picture_shows_the_other_side_of_the_same_block(browser):
+    page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    pair = {"kind": "compare", "title": "Pair", "before": {"img": "700.svg"}, "after": {"img": "701.svg"}}
+    load(page, [pair, pair | {"title": "Next"}])
+    client = page.context.new_cdp_session(page)
+    pair = page.locator("article").first.locator(".cmp")
+
+    def swipe(start, end):
+        for kind, points in (("touchStart", [{"x": start, "y": 400}]), ("touchEnd", [])):
+            client.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+            if points:
+                client.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": end, "y": 404}]})
+
+    top = page.evaluate("scrollY")
+    swipe(300, 120)
+    assert pair.get_attribute("data-side") == "0" and page.evaluate("scrollY") == top
+    swipe(200, 180)  # too short: a tap that moved a little
+    assert pair.get_attribute("data-side") == "0"
+    swipe(300, 120)
+    assert pair.get_attribute("data-side") == "1"
+    page.close()
+
+
+def test_what_explains_an_answer_opens_below_it(browser):
+    page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    options = [{"name": "Ship it"}, {"name": "Needs changes"}]
+    details = [{"label": "Proof", "body": "<p>Ran on a phone.</p>"}]
+    load(
+        page, [{"kind": "question", "title": "Login", "body": "<p>Steps.</p>", "options": options, "details": details}]
+    )
+    assert not page.get_by_text("Steps.").is_visible() and not page.get_by_text("Ran on a phone.").is_visible()
+    page.get_by_text("Proof").tap()
+    assert page.get_by_text("Ran on a phone.").is_visible()
+    choice, proof = (page.locator(s).bounding_box()["y"] for s in (".choice >> nth=0", "details.extra >> nth=1"))
+    assert choice < proof
     page.close()

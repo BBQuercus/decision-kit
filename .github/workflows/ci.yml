@@ -23,4 +23,5 @@ jobs:
       - run: uv run --frozen ruff check
       - run: uv run --frozen ruff format --check
       - run: uv run --frozen vulture
+      - run: uv run --frozen playwright install --with-deps --only-shell chromium
       - run: uv run --frozen pytest -q
