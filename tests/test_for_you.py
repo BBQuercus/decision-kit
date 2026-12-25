@@ -330,6 +330,7 @@ def test_a_tap_goes_out_once_when_the_human_goes_on_at_once(browser, kit: Path, 
         {"kind": "info", "body": "x" * 200, "recommend": ""},  # no suggestion
         {"options": [{"name": "Needs changes"}, {"name": "Ship it"}]},
         {"options": [{"name": "Ship it"}, {"name": "Ship it on Monday"}]},
+        {"options": [{"name": "Yes"}, {"name": "No"}]},  # a question between the updates
     ],
 )
 def test_ship_all_stands_only_where_a_ships_and_b_does_not(browser, kit: Path, decide, change: dict) -> None:
@@ -342,6 +343,7 @@ def test_ship_all_stands_only_where_a_ships_and_b_does_not(browser, kit: Path, d
     page.goto(cli.url_for(signoff))
     page.locator("#overview").get_by_role("button", name="Check and send").wait_for()
     assert not page.locator("#ship").count()
+    assert page.get_by_text("To answer (1)").count() == (change.get("options", [{}])[0].get("name") == "Yes")
     page.close()
 
 
