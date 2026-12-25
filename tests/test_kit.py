@@ -103,12 +103,15 @@ def test_check_warns_about_codes_in_the_text_the_human_reads(rounds: Path) -> No
     texts = [
         {"question": "Fix ui/map.tsx:210?"},
         {"question": "Fix the map at 14:30?", "body": "map.tsx:210 " * 20},
-        {"title": "shop-12"},
+        {"title": "shop-1234"},
+        {"question": "Fix README.md:42?"},
+        {"question": "Open it on kit.local:8799?"},
     ]
     blocks = [{"kind": "info", "title": "Map", "body": "y" * 120} | t for t in texts]
-    edit_spec(rdir, lambda s: s.update(blocks=blocks, project="shop"))
+    edit_spec(rdir, lambda s: s.update(blocks=blocks, project="shop", title="Round for shop-7"))
     _, warns = cli.check_round(rdir)
-    assert len(warns) == 2 and "block 1: ui/map.tsx:210" in warns[0] and "block 3: shop-12" in warns[1], warns
+    found = ["round: shop-7 ", "block 1: ui/map.tsx:210 ", "block 3: shop-1234 ", "block 4: README.md:42 "]
+    assert len(warns) == 4 and all(f in w for f, w in zip(found, warns, strict=True)), warns
 
 
 def test_text_diff_lines_turns_replace_into_delete_then_insert() -> None:

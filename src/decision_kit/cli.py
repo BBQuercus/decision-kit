@@ -256,6 +256,16 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
             if m.get("tag", "changed") not in TAGS:
                 errors.append(f"{where} mark {i}: tag must be changed/look/critique")
 
+    # The human reads titles, questions and options without the code or the report beside them.
+    # File types are listed, so that a web address with a port («kit.local:8799») passes.
+    files = r"[\w/.-]+\.(?:py|[mc]?[jt]sx?|css|html|sql|sh|md|json|ya?ml|toml|txt|rs|go|swift|kt|java):\d+"
+    finding = rf"\b{re.escape(str(spec.get('project')))}-\d+\b"  # «shop-12», an id from a report
+
+    def warn_codes(where: str, texts: list[str | None]) -> None:
+        if codes := sorted({c for t in texts for c in re.findall(f"{files}|{finding}", plain(t))}):
+            warns.append(f"{where}: {', '.join(codes[:4])} – say it in words, and show code in a text-file visual")
+
+    warn_codes("round", [spec.get("title")])
     for n, b in enumerate(spec.get("blocks", []), 1):
         where = f"block {n}"
         kind = b.get("kind")
@@ -305,12 +315,8 @@ def check_round(rdir: Path) -> tuple[list[str], list[str]]:
             warns.append(
                 f"{where}: a full commit ID in the text – write 7 characters, the full one belongs in 'commit'"
             )
-        # The human reads titles, questions and options without the code or the report beside them.
         read = [b.get(k) for k in ("title", "question", "why")] + [o.get(k) for o in opts for k in ("name", "desc")]
-        finding = rf"\b{re.escape(str(spec.get('project')))}-\d{{1,3}}\b"  # «shop-12», an id from a report
-        code = rf"[\w/.-]+\.(?:py|tsx?|jsx?|css|sql|sh):\d+|{finding}"
-        if codes := sorted({c for t in read for c in re.findall(code, plain(t))}):
-            warns.append(f"{where}: {', '.join(codes[:4])} – say it in words, and show code in a text-file visual")
+        warn_codes(where, read)
         # A section header («Proposals:», «Part 2») is a page with nothing to see or decide.
         if kind == "info" and not opts and not b.keys() & {"visual", "visuals"} and len(plain(b.get("body"))) < 120:
             warns.append(f"{where}: info block with almost no content – drop it; say it in the next question")
