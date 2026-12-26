@@ -269,6 +269,9 @@ def test_screens_that_would_get_too_small_side_by_side_zoom_to_the_change_or_sho
     for block in (zoomed, single):
         before, after = (v.bounding_box() for v in block.locator(".vis").all())
         assert before["y"] == after["y"] and before["width"] > 860
+    page.set_viewport_size({"width": 3440, "height": 600})  # wide enough, but too low
+    page.wait_for_function("document.querySelector('.cmp').matches('.zoomed')")
+    assert zoomed.locator(".vis").first.bounding_box()["width"] == 1440
     page.close()
 
 

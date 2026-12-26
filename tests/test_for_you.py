@@ -360,6 +360,11 @@ def test_a_mac_sends_a_sign_off_and_goes_on_to_the_next_page(browser, kit: Path,
     assert page.locator("#ship").inner_text() == "Ship 2, hold 1 back"
     page.locator("article textarea").nth(1).fill("Too slow by far")
     assert page.locator("#overview textarea").nth(1).input_value() == "Too slow by far"  # one note, two fields
+    page.locator("#overview textarea").nth(1).focus()
+    page.evaluate("setLocal('notes', 2, 'From the phone')")  # what a newer note of another device does
+    assert page.locator("#overview textarea").nth(1).input_value() == "From the phone"
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.type("Too slow by far")
     page.locator("#ship").click()
     page.get_by_text("You sent it").wait_for()
     sent = decide("wait", signoff)[1].splitlines()

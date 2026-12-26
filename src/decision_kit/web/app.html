@@ -709,11 +709,13 @@ function fitCompare(cmp) {
   const images = figs.map(f => f.querySelector('.vis img'));
   const real = images.map(img => img && ratioOf(img) ? scaleOf(img, b.device) : 0), column = (cmp.clientWidth - 24) / 2;
   const marks = sides.map(v => v.marks?.[0] || b.after.marks?.[0] || b.before.marks?.[0]);
-  const small = innerWidth >= 800 && !cmp.matches('.strips') && real.every(Boolean) && real.some(w => column < w * .6);
+  const fits = innerWidth < 800 || cmp.matches('.strips') || !real.every(Boolean), narrow = !fits && real.some(w => column < w * .6);
+  // A tall picture also shrinks to the height of the window (max-width of .vis). One at a time does not help there, a zoom does.
+  const low = !fits && images.some((img, j) => (innerHeight - document.getElementById('nav').offsetHeight - 144) * ratioOf(img) < real[j] * .6);
   // Set each class once: a class that goes and comes back changes the height, and the page jumps.
-  cmp.classList.toggle('single', small && !marks[0]);
-  cmp.classList.toggle('zoomed', small && !!marks[0]);
-  if (!small || !marks[0]) return;
+  cmp.classList.toggle('single', narrow && !marks[0]);
+  cmp.classList.toggle('zoomed', (narrow || low) && !!marks[0]);
+  if (!cmp.matches('.zoomed')) return;
   figs.forEach((f, j) => {
     const vis = f.querySelector('.vis'), ratio = ratioOf(images[j]), part = f.querySelector('.whole i');
     vis.style.setProperty('--real', real[j] + 'px');
@@ -721,12 +723,16 @@ function fitCompare(cmp) {
     for (const side in seen) part.style[side] = seen[side] * 100 + '%';
   });
 }
-// All pictures of a block side by side, if a very wide window shows each at 60 % of its real size or more.
+// All pictures of a block side by side, if a very wide window shows each at 60 % of its real size or more. A mock is as
+// wide as its device.
 function spread(group) {
-  const count = group.querySelectorAll('.fig').length, b = R.blocks[+group.closest('article').dataset.i];
+  const media = [...group.querySelectorAll('.fig .vis')], count = media.length, b = R.blocks[+group.closest('article').dataset.i];
   const each = (group.closest('.view').clientWidth - 28 * (count - 1)) / count;
   group.style.setProperty('--count', count);
-  group.classList.toggle('spread', innerWidth >= 1800 && each >= .6 * (DEVICE[b.device] || DEVICE.phone)[0]);
+  group.classList.toggle('spread', innerWidth >= 1800 && media.every(el => {
+    const img = el.querySelector('img');
+    return each >= .6 * (img && ratioOf(img) ? scaleOf(img, b.device) : (DEVICE[b.device] || DEVICE.phone)[0]);
+  }));
 }
 function sizeImage(img) {
   const el = img.closest('.vis'), ratio = ratioOf(img);
@@ -1596,7 +1602,8 @@ function setLocal(kind, k, value) {
   if (value) kept[k] = value; else delete kept[k];
   if (!articles[k - 1]) return;
   if (kind === 'picks') return updateChoices(k - 1);
-  const field = articles[k - 1].querySelector('textarea');
+  const field = articles[k - 1].querySelector('textarea'), card = document.querySelector('[data-line="' + (k - 1) + '"]')?.parentNode.querySelector('textarea');
+  if (card) card.value = value || '';
   field.value = value || ''; field.closest('details').open = !!value; grow(field);
 }
 // Another device answered the same block since this page last saw it. Its pick stands; two notes become one.
