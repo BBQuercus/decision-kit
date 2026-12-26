@@ -572,7 +572,7 @@ Promise.all(['round.json', 'state', 'sizes'].map(async url => {
 });
 
 // A suggestion is the recommendation of a comparison, or of any block in a sign-off round (the server decides which).
-// It shows dashed and is not a pick. Send makes it one, and «Before you send» says how many there are.
+// It shows dashed and is not a pick. Send makes it one.
 const suggest = i => (!picks[i + 1] && STATE.suggested?.[i + 1]) || null;
 const letterAt = letter => letter.charCodeAt(0) - 65;
 const answerOf = i => picks[i + 1] || suggest(i);
@@ -620,7 +620,7 @@ function overview() {
   const card = i => {
     const b = R.blocks[i], pics = visuals(b).filter(v => v.img), v = b.kind === 'compare' ? b.after : pics.find(v => v.marks?.length) || pics[0];
     return '<div><a class="line" href="#' + (i + 1) + '" onclick="go(' + i + ');return false" data-line="' + i + '">' +
-      (v?.img ? '<span class="crop" data-i="' + i + '"><img src="' + esc(enc(v.img)) + '" alt="" loading="lazy" data-x="' + (v.marks?.[0]?.x ?? 50) + '" data-y="' + (v.marks?.[0]?.y ?? 0) + '" onload="layout(this.closest(&quot;section&quot;))"></span>' : '') +
+      (v?.img ? '<span class="crop" data-i="' + i + '"><img src="' + esc(enc(v.img)) + '" alt="" loading="lazy" data-x="' + Number(v.marks?.[0]?.x ?? 50) + '" data-y="' + Number(v.marks?.[0]?.y ?? 0) + '" onload="layout(this.closest(&quot;section&quot;))"></span>' : '') +
       '<b class="n"></b><span class="t">' + esc(b.title) + (b.risk === 'risk' ? ' <span class="star">⚠ Risk</span>' : '') + '</span><span class="go" aria-hidden="true">›</span></a>' +
       (ships ? '<div class="ship"><button onclick="hold(' + i + ', false)">Ship</button><button class="no" onclick="hold(' + i + ', true)">Hold back</button>' +
         '<textarea rows="2" aria-label="Why hold back ' + (i + 1) + '" placeholder="What should change?" oninput="setNote(' + (i + 1) + ', this.value); setLocal(&quot;notes&quot;, ' + (i + 1) + ', this.value)"></textarea></div>' : '') + '</div>';
@@ -1257,10 +1257,10 @@ function moveTo(i) {
   } else go(i);
 }
 
-// Jump only on request. Start after the current block, then wrap to earlier open decisions.
-function nextOpen() {
+// Start after the block `from`, then wrap to earlier open decisions.
+function nextOpen(from = null) {
   // From the very top, the first block counts too.
-  const from = !viewer.open && articles[0]?.getBoundingClientRect().top > innerHeight / 3 ? -1 : activeBlock();
+  from ??= !viewer.open && articles[0]?.getBoundingClientRect().top > innerHeight / 3 ? -1 : activeBlock();
   for (let step = 1; step <= articles.length; step++) {
     const i = (from + step) % articles.length;
     if (isOpen(i)) return moveTo(i);
@@ -1719,7 +1719,8 @@ setInterval(sync, 15000);
 let noteTimer = 0; const noteDirty = new Set();
 function setNote(k, v) {
   if (v.trim()) noteText[k] = v; else delete noteText[k];
-  if (STATE.sent?.current) { STATE.sent.current = false; updateProgress(); }
+  if (STATE.sent) STATE.sent.current = false;
+  updateProgress(); // a note alone can go out, and a sign-off card shows the same note
   noteDirty.add(k); clearTimeout(noteTimer); noteTimer = setTimeout(flushNote, 600);
 }
 function flushNote() {
@@ -1748,7 +1749,7 @@ function choose(i, letter) {
   if (reason && !noteText[i + 1]) return openNote(i);
   if (!first || reason || noteText[i + 1]) return;
   const at = navigation;
-  setTimeout(() => { if (navigation === at && !document.activeElement.matches('textarea')) nextOpen(); }, 450);
+  setTimeout(() => { if (navigation === at && !document.activeElement.matches('textarea')) nextOpen(i); }, 450);
 }
 
 function updateChoices(i) {

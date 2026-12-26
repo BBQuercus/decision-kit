@@ -358,10 +358,12 @@ def test_a_mac_sends_a_sign_off_and_goes_on_to_the_next_page(browser, kit: Path,
     page.locator("#overview").get_by_role("button", name="Hold back").nth(1).click()
     page.keyboard.type("Too slow")
     assert page.locator("#ship").inner_text() == "Ship 2, hold 1 back"
+    page.locator("article textarea").nth(1).fill("Too slow by far")
+    assert page.locator("#overview textarea").nth(1).input_value() == "Too slow by far"  # one note, two fields
     page.locator("#ship").click()
     page.get_by_text("You sent it").wait_for()
     sent = decide("wait", signoff)[1].splitlines()
-    assert sent[1:3] == ["2 Q1: B – Needs changes", "  note: Too slow"] and "A – Ship it" in sent[0] + sent[3]
+    assert sent[1:3] == ["2 Q1: B – Needs changes", "  note: Too slow by far"] and "A – Ship it" in sent[0] + sent[3]
     page.locator("#review").get_by_role("link", name="Next: Colours").click()
     page.wait_for_url("**/r/shop/colours/")
     page.close()

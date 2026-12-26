@@ -300,6 +300,26 @@ def test_a_first_answer_leads_to_the_next_open_question_but_a_note_or_a_change_s
     page.close()
 
 
+def test_an_answer_below_the_active_block_leads_on_from_there(browser):
+    page = browser.new_page(viewport={"width": 1470, "height": 836})
+    load(page, [{"kind": "question", "title": "Ship", "options": [{"name": "Yes"}]}] * 12)
+    page.locator("article .choice").nth(2).click()  # block 1 is still the active one
+    page.wait_for_function("activeBlock() === 3")
+    page.close()
+
+
+def test_a_note_alone_can_be_sent_until_it_is_cleared(browser):
+    page = browser.new_page()
+    load(page, [{"kind": "info", "title": "News", "body": "<p>Text</p>"}])  # it has a note
+    send, note = page.locator(".bar .review"), page.locator("article textarea")
+    assert send.is_enabled()
+    note.fill("")
+    assert send.is_disabled()
+    note.fill("Good")
+    assert send.is_enabled()
+    page.close()
+
+
 def test_a_phone_answers_from_the_bar_at_the_bottom(browser):
     page = browser.new_page(viewport={"width": 393, "height": 745}, is_mobile=True, has_touch=True)
     ask = {
