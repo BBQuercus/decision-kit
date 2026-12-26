@@ -297,11 +297,10 @@ def test_only_the_newest_tap_goes_out_and_an_undo_counts_in_every_tab(browser, k
     button(second, "Undo").click()
 
     button(first, "Yes").click()
-    second.evaluate("localStorage.setItem('decide:list', 'off')")
     second.goto(cli.url_for(folder))
     second.locator("article").first.wait_for()
     button(first, "Undo").click()
-    second.keyboard.press("l")  # the list opens after the Undo
+    second.goto(cli.BASE_URL)  # the list opens after the Undo
     button(second, "Yes").wait_for()
     first.context.close()
     assert names("answer") == ["Update the packages?"]
@@ -317,9 +316,8 @@ def test_a_tap_goes_out_once_when_the_human_goes_on_at_once(browser, kit: Path, 
     page.get_by_role("button", name="Note").click()
     page.keyboard.type("Only the small ones")
     page.get_by_role("button", name="Yes", exact=True).click()
-    page.get_by_role("link", name="Search 1 question").click()
+    page.get_by_role("link", name="Search").click()
     page.locator("article").first.wait_for()
-    page.wait_for_function("localStorage.getItem('decide:for-you:drafts') === '{}'")
     assert decide("wait", 1)[1] == "1 Update the packages?: Yes\n  note: Only the small ones\n" and not said
     page.context.close()
 
@@ -341,7 +339,7 @@ def test_ship_all_stands_only_where_a_ships_and_b_does_not(browser, kit, decide,
     assert decide("check", signoff)[0] == 0
     page = browser.new_page()
     page.goto(cli.url_for(signoff))
-    page.locator("#overview").get_by_role("button", name="Check and send").wait_for()
+    page.locator("#overview").wait_for()
     assert not page.locator("#ship").count()
     assert page.get_by_text("To answer (1)").count() == questions
     page.close()
@@ -354,16 +352,23 @@ def test_a_mac_sends_a_sign_off_and_goes_on_to_the_next_page(browser, kit: Path,
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     page.set_default_timeout(15000)
     page.goto(cli.BASE_URL)
-    page.get_by_role("link", name="Open the first: Shop sign-off").click()
-    page.locator("#list").get_by_text("Colours").wait_for()  # the list stays beside the page
-    page.get_by_role("button", name="Hold one back").click()
+    page.get_by_role("link", name="Shop sign-off").wait_for()
+    page.keyboard.press("Enter")  # opens the first page
+    page.locator("#list").get_by_text("1 more").wait_for()
     page.locator("#overview").get_by_role("button", name="Hold back").nth(1).click()
     page.keyboard.type("Too slow")
     assert page.locator("#ship").inner_text() == "Ship 2, hold 1 back"
+    page.locator("article textarea").nth(1).fill("Too slow by far")
+    assert page.locator("#overview textarea").nth(1).input_value() == "Too slow by far"  # one note, two fields
+    page.locator("#overview textarea").nth(1).focus()
+    page.evaluate("setLocal('notes', 2, 'From the phone')")  # what a newer note of another device does
+    assert page.locator("#overview textarea").nth(1).input_value() == "From the phone"
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.type("Too slow by far")
     page.locator("#ship").click()
     page.get_by_text("You sent it").wait_for()
     sent = decide("wait", signoff)[1].splitlines()
-    assert sent[1:3] == ["2 Q1: B – Needs changes", "  note: Too slow"] and "A – Ship it" in sent[0] + sent[3]
+    assert sent[1:3] == ["2 Q1: B – Needs changes", "  note: Too slow by far"] and "A – Ship it" in sent[0] + sent[3]
     page.locator("#review").get_by_role("link", name="Next: Colours").click()
     page.wait_for_url("**/r/shop/colours/")
     page.close()

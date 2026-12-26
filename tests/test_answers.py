@@ -59,8 +59,7 @@ def saved(folder: Path, name: str) -> dict:
 def test_an_old_open_page_cannot_overrule_an_answer_from_another_device(browser, rdir: Path) -> None:
     phone, desktop = open_page(browser, rdir), open_page(browser, rdir)
     desktop.keyboard.press("b")
-    desktop.locator("summary").first.click()
-    desktop.locator("textarea").first.fill("login still loops")
+    desktop.locator("article textarea").first.fill("login still loops")
     desktop.evaluate("flushNote(); saving")
 
     phone.locator("#ship").click()
@@ -81,9 +80,9 @@ def test_a_note_survives_a_change_of_the_round_and_a_reload(browser, rdir: Path)
     page = open_page(browser, rdir)
     write(rdir, ["New first", "Login", "Export"])  # the agent adds a block above and drops «Search»
     page.keyboard.press("b")
+    page.locator("article summary").nth(2).click()
     for n, text in [(0, "a long dictated note"), (2, "note on a removed block")]:
-        page.locator("summary").nth(n).click()
-        page.locator("textarea").nth(n).fill(text)
+        page.locator("article textarea").nth(n).fill(text)
     page.evaluate("flushNote(); saving")
     assert saved(rdir, "notes") == {}  # the old page may not answer the new version
 
@@ -91,7 +90,6 @@ def test_a_note_survives_a_change_of_the_round_and_a_reload(browser, rdir: Path)
     page.wait_for_selector("text=New first")
     page.evaluate("saving")
     assert (saved(rdir, "picks"), saved(rdir, "notes")) == ({"2": "B"}, {"2": "a long dictated note"})
-    page.keyboard.press("Control+Enter")
     page.get_by_text("Your note still goes with your answer").wait_for()
     page.keyboard.press("Control+Enter")
     page.locator("#review", has_text="Sent ✓").wait_for()
@@ -112,16 +110,16 @@ def test_an_answer_given_offline_is_saved_when_the_network_returns(browser, rdir
 
 def test_the_keyboard_answers_and_sends_and_never_deletes_by_accident(browser, rdir: Path) -> None:
     page = open_page(browser, rdir)
-    page.keyboard.press("b")
+    page.keyboard.press("b")  # «Needs changes» asks why: the cursor is in the note now
+    page.keyboard.press("Escape")
     page.keyboard.press("b")  # the same letter twice keeps the answer
+    page.keyboard.press("Escape")
     page.keyboard.press("ArrowDown")
     page.keyboard.press("b")
+    page.keyboard.press("Escape")
     page.keyboard.press("Backspace")
     page.keyboard.press("t")
     page.keyboard.type("bigger")  # letters in the note are not answers
-    page.keyboard.press("Control+Enter")
-    page.get_by_text("Before you send").wait_for()
-    assert not (rdir / "done.json").exists()  # the first time shows what goes out
     page.keyboard.press("Control+Enter")
     page.get_by_text("Sent ✓").first.wait_for()
     assert saved(rdir, "done")["answer"].splitlines() == [
@@ -133,23 +131,16 @@ def test_the_keyboard_answers_and_sends_and_never_deletes_by_accident(browser, r
     page.close()
 
 
-@pytest.mark.parametrize("before_the_tap", [True, False])
-def test_send_waits_for_a_second_tap_if_the_last_save_found_another_answer(browser, rdir, before_the_tap) -> None:
+def test_send_waits_for_a_second_tap_if_the_last_save_found_another_answer(browser, rdir: Path) -> None:
     phone, mac = open_page(browser, rdir), open_page(browser, rdir)
     mac.keyboard.press("a")
     mac.evaluate("saving")
     held = []
     phone.route("**/picks", lambda route: held.append(route))
     phone.keyboard.press("b")  # the save of this pick is still on its way
-    phone.evaluate("showReview()")
-    if before_the_tap:
-        held[0].continue_()
-        phone.wait_for_function("picks[1] === 'A'")
-        phone.locator("#review").get_by_text("B · Needs changes").wait_for()  # what the panel still shows
-    phone.locator("#review .foot button").click()
-    if not before_the_tap:
-        phone.wait_for_timeout(200)
-        held[0].continue_()
+    phone.locator(".bar .review").click()
+    phone.wait_for_timeout(200)
+    held[0].continue_()
     phone.get_by_text("new answers from another device").wait_for()
     assert not (rdir / "done.json").exists()
     phone.close(), mac.close()
@@ -160,7 +151,7 @@ def test_a_note_typed_here_survives_that_another_device_cleared_it(browser, rdir
     phone.evaluate("noteText[1] = 'First'; save('notes', { 1: 'First' })")
     mac = open_page(browser, rdir)
     phone.evaluate("setNote(1, ''); flushNote(); saving")
-    mac.locator("textarea").first.fill("First, and bigger")
+    mac.locator("article textarea").first.fill("First, and bigger")
     mac.evaluate("flushNote(); saving")
     mac.wait_for_function("saved.textContent.startsWith('saved')")
     assert saved(rdir, "notes") == {"1": "First, and bigger"}

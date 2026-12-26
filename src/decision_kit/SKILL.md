@@ -60,9 +60,9 @@ decide ls --open               everything that waits, with numbers
 - At most 5 options per block (keys A–E). Give options plain names («Dropdown», not «A – Dropdown»): the page adds the letter.
 - Refer to blocks and options by position in chat: «2» is block 2, «2B» is its option B.
 - If every `pick` option has an `img` or `src`, **View** switches variants in one frame. Press F to enlarge and cycle through them. A–E still pick an answer. Use each option’s `desc` and marks to explain the difference.
-- On a phone, `compare` starts with After. Desktop shows both images side by side, and two thin strips (more than 4:1, such as a toolbar) one above the other. The answers of every block stand at the left, under its text. `tablet` and `desktop` pictures take the rest of the window, so set `device`. Tap an image to fit it above the controls. A swipe on the picture, or F, shows the other side. N goes to the next open decision, G finds another round. Hover or hold to hide the marks. The picture carries only numbered pins; the mark texts are in the list below.
+- On a phone, `compare` starts with After. Desktop shows both images side by side, and two thin strips (more than 4:1, such as a toolbar) one above the other. If the images would get too small, the page zooms both to the first mark, so put the most important mark first. The answers of every block stand at the left, under its text. `tablet` and `desktop` pictures take the rest of the window, so set `device`. Tap an image to fit it above the controls. A swipe on the picture, or F, shows the other side. N goes to the next open decision, G finds another round. Hover or hold to hide the marks. The picture carries only numbered pins; the mark texts are in the list below.
 - Two text files show one diff. Code uses a unified diff, Markdown uses a redline, and tables match rows by their first column.
-- In a `compare` block, and in every block of a round whose title or folder contains «sign-off», the page shows `recommend` as a dashed suggestion, and Send makes it the answer. A sign-off round with three or more decisions starts with one list and a «Ship all» button. Set `recommend` there only when you would ship it.
+- In a `compare` block, and in every block of a round whose title or folder contains «sign-off», the page shows `recommend` as a dashed suggestion, and Send makes it the answer. A sign-off round with three or more decisions starts with a card per update, zoomed to its first mark, and a «Ship all» button. Send goes out at once, without a second check. Set `recommend` there only when you would ship it.
 - `question`, `why` and option `desc` are plain text with a few inline tags allowed: `<b>`, `<i>`, `<em>`, `<strong>`, `<code>`, `<br>`. Other tags show as text. Write a commit as 7 characters; the full ID belongs in the block’s `commit`.
 - `info` bodies are trusted HTML. Keep them short; the page scrolls only vertically, so never put a sideways scroller in them.
 - A mock can save data for you: a `POST` of JSON to `data/<name>.json` (relative to the page) lands in the round folder. Only the round's own pages may write.
@@ -94,13 +94,13 @@ decide ls --open               everything that waits, with numbers
 ```
 
 - Round: `title`, `project`, `commit` (default head, can be empty), optional `repo` (a git checkout where `decide check` checks file dates against `commit`).
-- On a PR block, set `pr` to a label such as `"shop #12"`. Set `risk` to `"risk"`, `"none"` or `"unknown"`. Describe any risk in the question or body. Comparisons and PR blocks without a risk assessment show «Risk unknown».
+- On a PR block, set `pr` to a label such as `"shop #12"`. Set `risk` to `"risk"`, `"none"` or `"unknown"`. Describe any risk in the question or body. The page shows only `"risk"`.
 - For several PRs, set each block’s `commit` to its head SHA. Otherwise the page uses `after.commit`, then `visual.commit`, then the round commit. Answers belong to the block title and the option name, so you may add or move blocks. Keep both texts while the question is the same, and change the title when it is a new question. Two blocks cannot share a title. When the head changes, «Changed since review» asks the human to pick again. Older picks without a recorded head stay valid.
 - Optional on the round: `minutes` (how long the human needs, if the guess from the number of words is wrong) and `urgent`.
 - Block: `kind` (`pick` | `question` | `compare` | `info`), `title`, optional `question`, `device`, `recommend`, `why`, `details`.
   - `details`: a list of `{"label": "Proof", "body": "<p>…</p>"}` (trusted HTML), or `file` in place of `body`. On a block with options, `body` opens with a tap too.
   - `pick`: `options`, each with `name`, optional `desc`, and one of `img`/`src`/`file`.
-  - `question`: `options` (`name`, `desc`), optional `visual`, or `visuals`: 2–4 images or mocks, each with a `label`, behind a numbered **View** switch.
+  - `question`: `options` (`name`, `desc`), optional `visual`, or `visuals`: 2–4 images or mocks, each with a short `label`, which names it in the switch.
   - `compare`: `before` and `after` visuals (both text files, or both images/mocks), optional `options`.
   - `info`: `body` (HTML), optional `visual` or `visuals`, and `options`.
 - Visual: one of `img`/`src`/`file`, optional `label` (caption), `commit`, `marks`.

@@ -1,4 +1,4 @@
-/* The «For you» list: the whole page on a phone, the left column beside a round on a wide screen. */
+/* The «For you» list: one column on a phone; cards and a column of jobs on a wide screen (foryou.html). */
 :root {
   color-scheme: light dark; --bg: #f7f6f1; --card: #fff; --ink: #192f2a; --muted: #53655e; --line: #d4dbd5; --hl: #eeeeea;
   --ok: #006953; --pick-bg: #e5f5ee; --star: #b45309; --star-bg: #fdf3e3;
@@ -16,7 +16,6 @@
 .fy .i { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 2px 8px; padding: 11px 12px; align-items: center;
   border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
 .fy .i:first-child { border-top: 0; }
-.fy .i.cur { background: var(--pick-bg); }
 .fy .n { color: var(--ok); font-weight: 650; font-size: 14px; align-self: start; padding-top: 1px; }
 .fy .t { font-weight: 620; line-height: 1.25; overflow-wrap: anywhere; }
 .fy .m { color: var(--muted); font-size: 13px; grid-column: 2; }
@@ -43,3 +42,14 @@
 .fy .folds { margin-top: 12px; }
 .fy .all { display: flex; align-items: center; min-height: 44px; padding: 0 16px; color: var(--muted); font-weight: 600; text-decoration: none; }
 .fy .empty { margin: 18px 16px; color: var(--muted); }
+.fy .im { display: none; }
+@media (min-width: 1280px) {
+  .fy { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 0 28px; align-content: start; }
+  .fy :is(h1, .sum) { grid-column: 1 / -1; }
+  .fy .answers .g { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; background: none; border-radius: 0; overflow: visible; }
+  .fy .answers .i { border: 0; border-radius: 14px; background: var(--card); overflow: hidden; align-content: start; }
+  .fy a.i:hover { outline: 2px solid var(--line); }
+  .fy .answers a.i .go { display: none; }
+  .fy .answers a.i .im { display: grid; place-items: center; color: var(--muted); grid-column: 1 / -1; height: 180px; margin: -11px -12px 9px; background: var(--hl) top / cover no-repeat; }
+  .fy .answers a.i:first-child { outline: 2px solid var(--ok); }
+}
