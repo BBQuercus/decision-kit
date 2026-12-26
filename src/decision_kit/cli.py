@@ -928,6 +928,21 @@ def for_you() -> dict[str, list[dict[str, Any]]]:
     return out
 
 
+def first_picture(spec: Round) -> str | None:
+    """The picture that stands for a round on «For you». Of a comparison, the after side."""
+    for b in spec["blocks"]:
+        shown = [
+            b.get("after"),
+            b.get("visual"),
+            *b.get("visuals", []),
+            *(b.get("options", []) if b["kind"] == "pick" else []),
+        ]
+        for v in shown:
+            if v and v.get("img"):
+                return v["img"]
+    return None
+
+
 def round_row(path: str) -> dict[str, Any]:
     project, name = path.split("/")
     rdir = round_at(project, name)
@@ -944,6 +959,7 @@ def round_row(path: str) -> dict[str, Any]:
         "questions": sum(1 for b in spec["blocks"] if b.get("options")),
         "picked": len(given.picks) - len(changed_picks(spec, given)),
         "minutes": minutes_for(spec),
+        "picture": first_picture(spec),
         "urgent": spec.get("urgent", False),
         "sent": sent["at"] if sent and is_sent else None,
         "step": steps[-1] if steps and is_sent else None,

@@ -27,7 +27,7 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); background: var(--hl);
 .star { color: var(--star); }
 
 /* The header and choices keep their size while picks and save status change. */
-:root { --frame: 16px; --header: calc(56px + env(safe-area-inset-top)); --thumb: calc(60px + env(safe-area-inset-bottom)); }
+:root { --frame: 16px; --header: calc(56px + env(safe-area-inset-top)); --thumb: calc(106px + env(safe-area-inset-bottom)); }
 body { -webkit-text-size-adjust: 100%; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 button, summary { touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer; }
 button { background: none; border: none; padding: 0; }
@@ -35,7 +35,6 @@ nav { position: sticky; top: 0; z-index: 5; background: var(--card); }
 main, .bar { max-width: 1050px; margin: auto; }
 .bar, .by, .end, .side, .tabs, .bar button, .panel-head { display: flex; align-items: center; gap: 8px; }
 .by, .side { overflow-wrap: break-word; }
-.side { flex-wrap: wrap; gap: 0 8px; }
 .by b, .side button, .stamp { flex: none; white-space: nowrap; }
 .bar { height: var(--header); justify-content: space-between; padding: env(safe-area-inset-top) 12px 0; }
 .bar strong { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -44,33 +43,54 @@ main, .bar { max-width: 1050px; margin: auto; }
 .home { display: flex; align-items: center; gap: 4px; text-decoration: none; color: var(--ok); }
 .home svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .bar .review { padding: 0 14px; background: var(--ink); color: var(--bg); border-radius: 12px; }
-.bar .review kbd, .confirm kbd { background: none; color: inherit; opacity: .65; padding: 0; font-weight: 500; }
-#next { color: var(--ok); }
-#next:disabled, .step button:nth-child(2):disabled { visibility: hidden; }
+.bar .review:disabled { opacity: .45; cursor: default; }
+.step button:nth-child(2):disabled { visibility: hidden; }
+/* One dash per decision. A click goes there. */
+#dots { display: flex; flex: 0 1 auto; min-width: 0; }
+#dots a { width: 22px; min-width: 6px; padding: 14px 2px; }
+#dots a::before { content: ''; display: block; height: 6px; border-radius: 3px; background: var(--line); }
+#dots .on::before { background: var(--ok); }
+#dots .cur::before { outline: 2px solid var(--ink); outline-offset: 1px; }
 #progress { color: var(--muted); text-align: center; white-space: nowrap; }
-/* A phone keeps the way back and the title above, and everything to tap near the thumb. */
+/* A phone keeps the way back and the title above, and the answers of the block on the screen near the thumb. */
 .thumb { display: none; }
 @media (max-width: 799px) {
-  .bar button, #progress { display: none; }
+  .bar button, #progress, #dots { display: none; }
   .bar { padding-inline: 8px 14px; }
   .bar strong { text-align: right; font-weight: 600; color: var(--muted); }
   main { padding-bottom: var(--thumb); }
-  .thumb:not([hidden]) { display: grid; grid-template-columns: 1fr minmax(0, 1.7fr) 1fr; gap: 8px; position: fixed; inset: auto 0 0; z-index: 4;
-    height: var(--thumb); padding: 8px 12px env(safe-area-inset-bottom); background: var(--card); border-top: 1px solid var(--line); }
-  .thumb button { height: 44px; border-radius: 12px; background: var(--hl); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .thumb .main { background: var(--ink); color: var(--bg); }
+  .thumb:not([hidden]) { display: grid; gap: 4px; align-content: start; position: fixed; inset: auto 0 0; z-index: 4;
+    height: var(--thumb); padding: 4px 10px env(safe-area-inset-bottom); background: var(--card); border-top: 1px solid var(--line); }
+  .thumb > div { display: flex; gap: 6px; }
+  .thumb button { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .thumb .move button { min-width: 44px; height: 44px; padding-inline: 8px; color: var(--muted); }
+  .thumb .move button:disabled { opacity: .35; }
+  .thumb .move .send { margin-left: auto; align-self: center; height: 36px; padding-inline: 16px; border-radius: 10px; background: var(--hl); color: var(--ink); }
+  .thumb .move .send.ready, .thumb .main { background: var(--ink); color: var(--bg); }
+  .thumb .choice, .thumb .main { flex: 1 1 0; height: 48px; min-height: 0; padding: 2px 6px; border-radius: 12px; font-size: 14px; line-height: 1.15; }
+  .thumb .choice { background: var(--hl); white-space: normal; }
+  .thumb .choice.on { background: var(--pick-bg); }
+  .thumb .choice b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 600; }
   body:has(textarea:focus) .thumb { display: none; } /* the keyboard needs the room */
 }
-/* A wide screen keeps the list at the left. L hides it. */
+/* A wide screen shows the blocks of this page at the left, with the answers. L hides them. */
 #list { display: none; }
 @media (min-width: 1280px) {
   .with-list { padding-left: 300px; }
-  .with-list #list { display: block; position: fixed; inset: 0 auto 0 0; width: 300px; overflow: auto; padding: 18px 0 32px; border-right: 1px solid var(--line); }
-  .with-list #list h1 { font-size: 24px; }
-  .with-list #list .g { margin-inline: 8px; }
-  .with-list .home { display: none; }
-  .with-list #keys { left: 300px; }
+  .with-list #list { display: block; position: fixed; inset: 0 auto 0 0; width: 300px; overflow: auto; padding: 10px 8px 32px; border-right: 1px solid var(--line); scrollbar-width: thin; }
+  .with-list .bar :is(.home, strong) { visibility: hidden; }
 }
+#list a { text-decoration: none; }
+#list h1 { font-size: 17px; line-height: 1.25; letter-spacing: -.01em; margin: 4px 10px 12px; }
+#list .home { padding-inline: 6px 10px; }
+#list .home small { margin-left: auto; color: var(--muted); font-weight: 400; }
+#list .o { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 1px 6px; padding: 7px 10px; border-radius: 10px; font-size: 14px; line-height: 1.3; }
+#list .o .n { color: var(--muted); font-weight: 600; font-size: 13px; }
+#list .o b { font-weight: 600; }
+#list .o small { grid-column: 2; color: var(--ok); font-weight: 600; }
+#list .o:is(.on, .change) .n { color: var(--ok); }
+#list .o.change small { color: var(--star); margin: 0; }
+#list .o.cur { background: var(--hl); }
 .saved { position: fixed; top: calc(var(--header) + 6px); right: var(--frame); padding: 3px 10px; border-radius: 999px;
   border: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: 12px; pointer-events: none; opacity: 0; }
 .saved.show { opacity: 1; }
@@ -81,17 +101,11 @@ main, .bar { max-width: 1050px; margin: auto; }
 .news button { min-height: 44px; padding: 0 16px; border-radius: 10px; background: var(--bg); color: var(--ink); white-space: nowrap; }
 
 article { scroll-margin-top: var(--header); padding: 22px var(--frame); }
-.by { color: var(--muted); }
-/* One line: a commit that does not fit beside the project moves to a second line, which is cut off. */
-.by > span:not(.flag) { display: flex; flex-wrap: wrap; column-gap: 8px; flex: 1; height: 1.45em; overflow: hidden; }
+.by { color: var(--muted); min-height: 1.45em; }
 .by b { color: var(--ok); }
-.flag { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-weight: 600; color: var(--muted); }
-.by .flag { margin-left: auto; }
+.flag { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-weight: 600; margin-left: auto; }
 .flag svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.flag.none { color: var(--ok); }
-.flag.risk, .change { color: var(--star); }
-.flag.question { color: light-dark(#6540a6, #c4afff); }
-.flag.mock { color: light-dark(#2855b3, #99bdff); }
+.flag, .change { color: var(--star); }
 .change { margin-top: 8px; font-weight: 650; }
 h1, .copy h2 { font-size: 24px; line-height: 1.2; letter-spacing: -.035em; margin: 8px 0; }
 .q { margin-bottom: 10px; }
@@ -99,6 +113,9 @@ h1, .copy h2 { font-size: 24px; line-height: 1.2; letter-spacing: -.035em; margi
 .detail > :first-child { margin-top: 0; }
 .detail > :last-child { margin-bottom: 0; }
 .detail :is(img, video, iframe, table) { max-width: 100%; }
+/* A table keeps its words and numbers whole. */
+.detail table { overflow-wrap: break-word; }
+.detail .num { white-space: nowrap; }
 .call { margin: 12px 0; }
 .choices { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0 0; }
 .choice { display: flex; align-items: center; justify-content: center; gap: 6px; flex: 1 1 auto; min-width: 0; min-height: 47px;
@@ -125,6 +142,7 @@ textarea { display: block; width: 100%; min-height: 66px; max-height: 50dvh; fie
   border-top: 1px solid var(--line); font-weight: 600; color: var(--muted); text-align: left; }
 .extra > summary::-webkit-details-marker { display: none; }
 .extra > .detail, .extra > .txt { margin: 0 0 12px; }
+.version { margin: 10px 0 0; font-size: 13px; }
 @media (max-width: 799px) {
   .clip .txt { max-height: 240px; mask-image: linear-gradient(#000 70%, transparent); }
   article:has(.clip, .unclip) { display: flex; flex-direction: column; }
@@ -134,24 +152,30 @@ textarea { display: block; width: 100%; min-height: 66px; max-height: 50dvh; fie
 .unclip { display: none; min-height: 44px; font-weight: 600; color: var(--ok); }
 @media (max-width: 799px) { .clip .unclip { display: block; width: 100%; } }
 
-/* Rows that lead to a block: the overview of a sign-off, and the check before Send. */
+/* The start of a sign-off: a card for each update, zoomed to its change. */
 #overview { padding: 18px var(--frame) 8px; }
+#overview > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
+#overview .confirm { width: auto; min-width: min(100%, 260px); padding-inline: 24px; }
 :is(#overview, #review) h2 { font-size: 13px; font-weight: 650; color: var(--muted); margin: 18px 0 7px; }
 .lines { background: var(--card); border-radius: 14px; overflow: hidden; }
 #review .lines { background: var(--hl); }
 .lines > div { border-top: 1px solid var(--line); }
 .lines > div:first-child { border-top: 0; }
+.lines.pics { background: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; }
+.lines.pics > div { border: 0; background: var(--card); border-radius: 14px; overflow: hidden; }
 .line { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 2px 8px; padding: 11px 12px; align-items: center; text-decoration: none; }
 .line .n { color: var(--ok); font-size: 14px; align-self: start; padding-top: 1px; }
 .line .t { font-weight: 620; line-height: 1.25; }
 .line .go { color: var(--muted); font-size: 20px; line-height: 1; }
-.line :is(.rnote, .change, .pair) { grid-column: 2 / 4; margin-top: 0; }
-.line.held .n, .line.held .t { color: var(--star); }
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; margin-top: 6px !important; color: var(--muted); }
-.pair img { width: 100%; max-height: 170px; object-fit: cover; object-position: top; border-radius: 8px; }
-.hold { display: none; margin: 0 12px 11px 46px; min-height: 44px; padding: 0 14px; border-radius: 11px; background: var(--hl); font-weight: 600; }
-.holding .hold { display: block; }
-.two { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; margin-top: 18px; }
+.line :is(.rnote, .change) { grid-column: 2 / 4; margin-top: 0; }
+.line .crop { grid-column: 1 / -1; margin: -11px -12px 8px; height: 170px; }
+.line.held :is(.n, .t) { color: var(--star); }
+.ship { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 12px 46px; }
+.ship button { min-height: 44px; padding: 0 14px; border-radius: 11px; background: var(--hl); font-weight: 600; }
+.ship [aria-pressed=true] { color: var(--ok); background: var(--pick-bg); }
+.ship .no[aria-pressed=true] { color: var(--star); }
+.ship textarea { display: none; }
+.ship:has(.no[aria-pressed=true]) textarea { display: block; }
 .steps { list-style: none; padding: 0; margin: 18px 0; display: grid; gap: 14px; font-weight: 600; }
 .steps li { display: flex; align-items: center; gap: 10px; }
 .steps i { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-style: normal; color: var(--card); background: var(--ok); font-size: 14px; }
@@ -173,11 +197,24 @@ textarea { display: block; width: 100%; min-height: 66px; max-height: 50dvh; fie
 @media (max-width: 799px) {
   .cmp:not(.variants) .fig.inactive { visibility: hidden; height: 0; overflow: hidden; }
   .cmp:not(.variants) .tabs { display: flex; }
-  .cmp .tabs { position: sticky; bottom: var(--thumb); z-index: 1;
+  .cmp .tabs { position: sticky; bottom: calc(var(--thumb) + 4px); z-index: 1;
     margin: 8px var(--frame); padding: 4px; border-radius: 14px; background: var(--line); }
   .cmp .tabs button { flex: 1; }
   .cmp .tabs [aria-pressed=true] { background: var(--card); box-shadow: none; }
 }
+/* Beside the answers, a large screen shrinks until nobody can read it. With marks, both sides then show the spot of the
+   first mark at real size, and the whole picture small below. Without marks, one picture takes the width of both.
+   `fitCompare` sets the class. */
+.whole { display: none; }
+.crop { position: relative; overflow: hidden; }
+.crop > * { position: absolute; max-width: none; }
+.zoomed .shot { border-radius: 0; }
+.zoomed .zoom { position: relative; height: min(42vh, 430px); overflow: hidden; border-radius: 12px; }
+.zoomed .zoom .vis { position: absolute; width: var(--real); max-width: none !important; }
+.zoomed .whole { display: flex; align-items: center; gap: 12px; margin: 10px 0; color: var(--muted); text-align: left; font-size: 13px; }
+.whole > span { position: relative; flex: none; width: 150px; border-radius: 6px; overflow: hidden; }
+.whole img { display: block; width: 100%; height: auto; }
+.whole i { position: absolute; border: 2px solid var(--changed); border-radius: 3px; }
 .vis { position: relative; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .vis img { display: block; width: 100%; height: auto; }
 /* The overlay and the image share one box, including when height limits the width. */
@@ -196,10 +233,7 @@ body.nomarks svg.marks, .vis.peek svg.marks { opacity: 0; }
 .solo.phone { max-width: 480px; margin: auto; }
 @media (min-width: 800px) {
   :root { --header: 64px; --thumb: 0px; }
-  main { padding-bottom: 64px; }
   .bar { gap: 20px; }
-  #overview { max-width: 760px; }
-  .pair img { max-height: 220px; }
   article { display: grid; grid-template-columns: 320px minmax(0,1fr); gap: 0 32px; grid-template-rows: auto 1fr auto; align-items: start; padding-block: 16px 36px; }
   .view { grid-area: 1 / 2 / 3 / 3; min-width: 0; }
   /* The answers stay in view beside a long text or a tall picture. */
@@ -214,7 +248,7 @@ body.nomarks svg.marks, .vis.peek svg.marks { opacity: 0; }
   .cards .txt, .cards .notes { margin-inline: 0; }
   .shot { border-radius: 12px; }
   /* Tablet and desktop pictures, code and tables take the window width. The answers of every block stand at the left, under its text. */
-  body:has(.wide, .view .txt) :is(main, .bar) { max-width: 1750px; }
+  main:has(.wide, .view .txt), body:has(.wide, .view .txt) .bar { max-width: 1750px; }
   article:not(:has(.wide, .view .txt)) { max-width: 1050px; }
   .txt:has(.md) { max-width: 780px; }
   /* Without a picture, the text and the details take the free space too. */
@@ -222,10 +256,16 @@ body.nomarks svg.marks, .vis.peek svg.marks { opacity: 0; }
   article:has(.view:empty) :is(.copy, .extras) { grid-column: 1 / 3; max-width: 780px; }
   .cmp.strips { grid-template-columns: minmax(0,1fr); gap: 8px; }
 }
-/* With little room beside the answers, two wide pictures get too small: they stand one above the other. */
+/* With little room beside the answers, two wide mocks get too small: they stand one above the other. fitCompare()
+   does the same for pictures. */
 @media (min-width: 800px) {
   .view { container-type: inline-size; }
-  @container (max-width: 700px) { .cmp.wide { grid-template-columns: minmax(0,1fr); } }
+  @container (max-width: 700px) { .cmp.wide:has(.frame) { grid-template-columns: minmax(0,1fr); } }
+  .cmp.single { grid-template-columns: minmax(0,1fr); gap: 0; }
+  .cmp.single .fig { grid-area: 2 / 1; }
+  .cmp.single .fig.inactive { visibility: hidden; }
+  .cmp.single .tabs { display: flex; grid-row: 1; width: 300px; margin: 0 auto; padding: 4px; border-radius: 14px; background: var(--line); }
+  .cmp.single .tabs button { flex: 1; }
 }
 body:has(dialog[open]) { overflow: hidden; }
 dialog { color: var(--ink); background: var(--card); border: 0; padding: 0; border-radius: 20px;
@@ -233,9 +273,6 @@ dialog { color: var(--ink); background: var(--card); border: 0; padding: 0; bord
 dialog::backdrop { background: #081714a8; }
 dialog[open] { display: flex; flex-direction: column; }
 .panel-head { justify-content: space-between; padding: 12px var(--frame) 0; }
-.foot { flex: none; padding: 10px var(--frame) max(14px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
-.foot:empty { display: none; }
-.foot p { margin: 8px 0 0; font-size: 14px; }
 #review { width: min(100%, 620px); }
 #review .pane > p:first-child { margin-top: 0; }
 .panel-head button { width: 44px; height: 44px; border-radius: 50%; background: var(--hl); font-size: 24px; flex: none; }
@@ -247,7 +284,7 @@ dialog[open] { display: flex; flex-direction: column; }
 #viewer .panel-head .text { display: none; }
 .to-note { display: flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--muted); }
 #viewer[open] { display: grid; grid-template-columns: 300px minmax(0,1fr);
-  grid-template-rows: auto minmax(0,1fr) auto auto; gap: 10px 20px; padding: 12px 20px 0; }
+  grid-template-rows: auto minmax(0,1fr) auto; gap: 10px 20px; padding: 12px 20px; }
 #viewer .panel-head { grid-column: 1 / -1; padding: 0; }
 #viewer .panel-head strong { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 #viewer .pane { grid-area: 2 / 2; display: grid; grid-template: 100% / 100%; place-items: center; padding: 0; container-type: size; }
@@ -259,7 +296,6 @@ dialog[open] { display: flex; flex-direction: column; }
 #viewer .tabs button { min-width: 96px; }
 #viewer .controls { grid-area: 2 / 1 / 4; align-self: center; max-height: 100%; overflow: auto; }
 #viewer .choices { flex-direction: column; }
-#viewer .keys { grid-column: 1 / -1; margin-inline: -20px; }
 /* Stack the variants, captions and explanations. The tallest of each sets the space for all of them. */
 .cmp.variants, .descriptions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
 .cmp.variants .fig { grid-area: 1 / 1 / 3; display: grid; grid-template-rows: subgrid; align-items: start; }
@@ -274,7 +310,7 @@ dialog[open] { display: flex; flex-direction: column; }
 #viewer .descriptions > div { max-height: 40dvh; overflow: auto; }
 .tabs.views { background: var(--line); border-radius: 14px; padding: 4px; gap: 4px; font-weight: 600; }
 .tabs.views span { padding-inline: 4px; white-space: nowrap; }
-.tabs.views button, #viewer .tabs.views button { flex: 1; min-width: 44px; padding: 0; }
+.tabs.views button, #viewer .tabs.views button { flex: 1; min-width: 44px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tabs.views button[aria-pressed=true] { background: var(--ink); color: var(--bg); box-shadow: none; }
 .pick-label { font-weight: 600; margin: 10px 0 4px; }
 .pick-label + .choices { margin-top: 0; }
@@ -326,29 +362,14 @@ dialog[open] { display: flex; flex-direction: column; }
 .notes li { display: flex; gap: 8px; align-items: baseline; padding: 4px 6px; border-radius: 8px; cursor: pointer; }
 .notes li.on { background: var(--hl); }
 .notes .n { flex: 0 0 22px; height: 22px; border-radius: 50%; color: #fff; font: 700 12px/22px ui-monospace, monospace; text-align: center; }
-.notes .tag { font: 600 11px ui-monospace, monospace; text-transform: uppercase; }
 #help { max-width: 520px; }
 #help p { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 14px; }
-#help kbd, .keys button { white-space: nowrap; }
-.keys { display: none; }
-@media (min-width: 800px) {
-  .keys { display: flex; justify-content: center; align-items: center; gap: clamp(8px, 1.8vw, 32px);
-    background: var(--card); color: var(--muted); min-height: 56px; }
-  #keys { position: fixed; bottom: 0; inset-inline: 0; z-index: 3; flex-wrap: wrap; gap: 6px min(1.4vw, 24px); }
-  .keys button { min-height: 44px; }
-  .keys span { white-space: nowrap; }
-  dialog .keys { flex: none; flex-wrap: wrap; gap: 4px 12px; padding: 8px; }
-  body:has(dialog[open]) #keys { visibility: hidden; }
-}
-@media (min-width: 800px) and (max-width: 1000px) {
-  #keys { gap: 10px; font-size: 14px; }
-}
+#help kbd { white-space: nowrap; }
 .confirm { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 52px; padding: 8px 14px; border: 0; border-radius: 12px;
   background: var(--ink); color: var(--bg); font-weight: 700; font-size: 16px; text-decoration: none; text-align: center; }
 .confirm[hidden] { display: none; }
 .confirm:disabled { opacity: .5; cursor: default; }
 .confirm.alt { background: var(--hl); color: var(--ink); }
-@media (hover: none) { .confirm kbd { display: none; } }
 .call { overflow-wrap: anywhere; }
 
 .rnote { color: var(--muted); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -400,16 +421,38 @@ table.tbl { border-collapse: collapse; width: 100%; font: 13px ui-monospace, "SF
   .md .mdt td::before { display: block; }
   .md .mdt:not(:has(tbody tr)) :is(thead, tr, th) { display: block; }
 }
+/* A very wide window has room for every picture of a block at once, without a switch. */
+@media (min-width: 1800px) {
+  main, nav .bar { max-width: none !important; }
+  article { grid-template-columns: 380px minmax(0,1fr); gap: 0 48px; }
+  article, .bar, #overview { padding-inline: 28px; }
+  article:not(:has(.wide, .view .txt)) { max-width: none; }
+  .txt { max-width: 1500px; }
+  article > .extras { max-width: 1500px; }
+  .solo.phone { margin-inline: 0; }
+  .cmp:not(.wide, .spread) { max-width: 1100px; }
+  .cmp.variants.spread { grid-template-columns: repeat(var(--count), minmax(0, 1fr)); gap: 0 28px; }
+  .cmp.variants.spread:not(.wide) { grid-template-columns: repeat(var(--count), minmax(0, 520px)); }
+  .cmp.variants.spread .fig { grid-area: auto / auto / span 2; }
+  .cmp.variants.spread :is(.fig, .descriptions > div).inactive { visibility: visible; }
+  .cmp.variants.spread .tabs { display: none; }
+  .cmp.variants.spread .descriptions { grid-column: 1 / -1; grid-template-columns: subgrid; }
+  .cmp.variants.spread .descriptions > div { grid-area: auto; }
+  /* The large picture stands beside its answers, not in the middle of the window. */
+  #viewer .pane, #viewer .pane.variants { place-items: center start; justify-content: start; }
+  #viewer .fig .vis { margin-inline: 0 !important; }
+  #viewer .controls { align-self: start; }
+  #viewer .tabs { justify-content: start; }
+  #viewer .tabs.views { margin-inline: 0; }
+}
 </style></head>
 <body>
-<aside id="list" aria-label="For you"></aside>
+<aside id="list" aria-label="This page"></aside>
 <nav id="nav"><div class="bar">
   <a class="home" href="../../../"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>For you</a>
-  <strong></strong><span id="progress"></span>
-  <button disabled id="next" onclick="nextOpen()">Next open <kbd>N</kbd></button>
-  <button disabled onclick="showRounds()">All pages <kbd>G</kbd></button>
-  <button disabled class="help" onclick="showHelp()">Shortcuts <kbd>?</kbd></button>
-  <button disabled class="review" onclick="showReview()">Send</button>
+  <strong></strong><span id="dots"></span><span id="progress"></span>
+  <button disabled class="help" aria-label="Keyboard shortcuts" onclick="showHelp()"><kbd>?</kbd></button>
+  <button disabled class="review" onclick="send()">Send</button>
 </div><div id="news" class="news" role="status" hidden><span></span><button onclick="location.reload()">Reload</button></div>
 <span id="saved" class="saved" role="status"></span></nav>
 <dialog id="viewer" aria-label="Full image"></dialog>
@@ -422,14 +465,13 @@ table.tbl { border-collapse: collapse; width: 100%; font: 13px ui-monospace, "SF
 </dialog>
 <dialog id="review" aria-labelledby="review-title">
   <div class="panel-head"><h1 id="review-title"></h1><button aria-label="Close" onclick="review.close()">×</button></div>
-  <div class="pane"></div><div class="foot"></div>
+  <div class="pane"></div>
 </dialog>
 <dialog id="help" aria-label="Keyboard shortcuts">
   <div class="panel-head"><h1>Keyboard shortcuts</h1><button aria-label="Close shortcuts" onclick="help.close()">×</button></div>
   <div class="pane"></div>
 </dialog>
-<div id="keys" class="keys"></div>
-<div id="thumb" class="thumb" hidden><button onclick="openNote(cur)">✎ Note</button><button class="main" onclick="nextOpen()"></button><button onclick="showReview()"></button></div>
+<div id="thumb" class="thumb" hidden></div>
 <main id="m"><p class="muted">Loading…</p></main>
 <script src="../../../assets/foryou.js"></script>
 <script>
@@ -502,7 +544,8 @@ Promise.all(['round.json', 'state', 'sizes'].map(async url => {
   restoreDrafts();
   const blocks = R.blocks.map(block);
   const last = blocks.pop() || '';
-  document.getElementById('m').innerHTML = overview() + blocks.join('') + '<div class="last">' + last + '</div>';
+  document.getElementById('m').innerHTML = removedNotes() + overview() + blocks.join('') + '<div class="last">' + last + '</div>';
+  document.querySelectorAll('.detail td').forEach(td => td.classList.toggle('num', /^[\d\s.,’'%+–-]+$/.test(td.textContent)));
   articles = [...document.querySelectorAll('main > article, main > .last > article')];
   document.querySelectorAll('.bar button').forEach(button => { button.disabled = false; });
   document.getElementById('thumb').hidden = false;
@@ -512,7 +555,6 @@ Promise.all(['round.json', 'state', 'sizes'].map(async url => {
   });
   if (state.closed && !state.sent?.current) roundChanged('The agent closed this page: ' + state.closed);
   updateProgress();
-  updateKeys();
   showList();
   layout();
   const link = +location.hash.slice(1) - 1;
@@ -537,28 +579,36 @@ const answerOf = i => picks[i + 1] || suggest(i);
 const decides = i => !!R.blocks[i].options?.length;
 const wide = matchMedia('(min-width: 1280px)');
 
-// On a wide screen the list of everything that waits stays at the left. L hides it, for wide pictures.
+// On a wide screen the blocks of this page stand at the left, with the answers. L hides them, for wide pictures.
 function showList(toggle = false) {
-  const list = document.getElementById('list');
-  if (typeof ForYou === 'undefined') return;
   let hidden = false;
   try {
     hidden = (localStorage.getItem('decide:list') === 'off') !== toggle;
     if (toggle) localStorage.setItem('decide:list', hidden ? 'off' : 'on');
   } catch {}
-  const on = wide.matches && !hidden;
-  if (on && !list.classList.contains('fy')) {
-    ForYou.mount(list, { base: '../../../', current: 'r/' + location.pathname.split('/').slice(-3).join('/') }).catch(() => {});
+  const list = document.getElementById('list'), on = wide.matches && !hidden;
+  if (on && !list.firstChild) {
+    list.innerHTML = '<a class="home" href="../../../">' + document.querySelector('.home').innerHTML + '<small></small></a><h1>' + esc(R.title) + '</h1>' +
+      R.blocks.map((b, i) => '<a class="o" href="#' + (i + 1) + '" onclick="moveTo(' + i + ');return false"><span class="n"></span><b>' + esc(b.title) + '</b><small></small></a>').join('');
+    if (typeof ForYou !== 'undefined') ForYou.rounds({ base: '../../../' }).then(rows => {
+      const more = rows.filter(row => !location.pathname.endsWith('/' + row.url)).length;
+      if (more) list.querySelector('.home small').textContent = more + ' more';
+    }).catch(() => {});
   }
   document.body.classList.toggle('with-list', on);
+  updateProgress();
   layout();
 }
 wide.onchange = () => { if (R) showList(); };
 
-// A sign-off round with several updates starts with one list: what he will see, and what he will not. One tap ships all.
-// «Ship all» and «Hold back» stand only where every line has the answers A «Ship …» (suggested) and B, which is not.
+// A note whose block the agent removed still goes with the answer. The page says so at its top.
+const removedNotes = () => Object.entries(lost).map(([name, note]) => '<div class="detail" style="margin-inline:var(--frame)"><b>The agent removed the question «' +
+  esc(name) + '». Your note still goes with your answer:</b><br>' + esc(note) + '</div>').join('');
+
+// A sign-off round with several updates starts with a card for each one, zoomed to its change. One tap ships all.
+// «Ship all» and «Hold back» stand only where every block has the answers A «Ship …» (suggested) and B, which is not.
 const hasPicture = b => visuals(b).some(v => v.img || v.src);
-const isUpdate = b => new Set(b.options.map(o => /^ship\b/i.test(o.name))).size === 2; // ship it, or hold it back
+const isUpdate = b => new Set((b.options || []).map(o => /^ship\b/i.test(o.name))).size === 2; // ship it, or hold it back
 const allShip = all => all.every(i => {
   const [a, b, more] = R.blocks[i].options.map(o => /^ship\b/i.test(o.name));
   return a && b === false && more === undefined && STATE.suggested?.[i + 1] === 'A';
@@ -566,27 +616,25 @@ const allShip = all => all.every(i => {
 function overview() {
   const all = R.blocks.map((b, i) => i).filter(decides);
   if (!STATE.signoff || all.length < 3) return '';
-  const thumb = v => v?.img ? '<img src="' + esc(enc(v.img)) + '" alt="" loading="lazy">' : '';
-  const row = i => {
-    const b = R.blocks[i], pair = b.kind === 'compare' && b.before.img && b.after.img;
-    return '<a class="line" href="#' + (i + 1) + '" onclick="go(' + i + ');return false" data-line="' + i + '"><b class="n"></b><span class="t">' + esc(b.title) +
-      (b.risk === 'risk' ? ' <span class="star">⚠ Risk</span>' : '') + '</span><span class="go" aria-hidden="true">›</span>' +
-      (pair ? '<span class="pair"><small>Before</small><small>After</small>' + thumb(b.before) + thumb(b.after) + '</span>' : '') + '</a>' +
-      '<button class="hold" onclick="hold(' + i + ')">Hold back</button>';
+  const ships = allShip(all);
+  const card = i => {
+    const b = R.blocks[i], pics = visuals(b).filter(v => v.img), v = b.kind === 'compare' ? b.after : pics.find(v => v.marks?.length) || pics[0];
+    return '<div><a class="line" href="#' + (i + 1) + '" onclick="go(' + i + ');return false" data-line="' + i + '">' +
+      (v?.img ? '<span class="crop" data-i="' + i + '"><img src="' + esc(enc(v.img)) + '" alt="" loading="lazy" data-x="' + (v.marks?.[0]?.x ?? 50) + '" data-y="' + (v.marks?.[0]?.y ?? 0) + '" onload="layout(this.closest(&quot;section&quot;))"></span>' : '') +
+      '<b class="n"></b><span class="t">' + esc(b.title) + (b.risk === 'risk' ? ' <span class="star">⚠ Risk</span>' : '') + '</span><span class="go" aria-hidden="true">›</span></a>' +
+      (ships ? '<div class="ship"><button onclick="hold(' + i + ', false)">Ship</button><button class="no" onclick="hold(' + i + ', true)">Hold back</button>' +
+        '<textarea rows="2" aria-label="Why hold back ' + (i + 1) + '" placeholder="What should change?" oninput="setNote(' + (i + 1) + ', this.value); setLocal(&quot;notes&quot;, ' + (i + 1) + ', this.value)"></textarea></div>' : '') + '</div>';
   };
-  const part = (name, rows) => rows.length ? '<h2>' + name + ' (' + rows.length + ')</h2><div class="lines">' + rows.map(i => '<div>' + row(i) + '</div>').join('') + '</div>' : '';
-  return '<section id="overview"><h1>' + esc(R.title) + '</h1>' +
-    part('You will see these', all.filter(i => hasPicture(R.blocks[i]))) +
+  const part = (name, rows, pics = '') => rows.length ? '<h2>' + name + ' (' + rows.length + ')</h2><div class="lines' + pics + '">' + rows.map(card).join('') + '</div>' : '';
+  return '<section id="overview"><header><h1>' + esc(R.title) + '</h1>' + (ships ? '<button class="confirm" id="ship" onclick="sendRound()"></button>' : '') + '</header>' +
+    part('You will see these', all.filter(i => hasPicture(R.blocks[i])), ' pics') +
     part('You will not see these', all.filter(i => !hasPicture(R.blocks[i]) && isUpdate(R.blocks[i]))) +
-    part('To answer', all.filter(i => !hasPicture(R.blocks[i]) && !isUpdate(R.blocks[i]))) +
-    (allShip(all) ? '<div class="two"><button class="confirm" id="ship" onclick="sendRound()"></button>' +
-      '<button class="confirm alt" onclick="this.closest(&quot;section&quot;).classList.toggle(&quot;holding&quot;)">Hold one back</button></div>'
-      : '<button class="confirm" onclick="showReview()">Check and send</button>') + '</section>';
+    part('To answer', all.filter(i => !hasPicture(R.blocks[i]) && !isUpdate(R.blocks[i]))) + '</section>';
 }
-// Hold back = the answer B, with the note open for the reason.
-function hold(i) {
-  if (picks[i + 1] !== 'B') pick(i, 'B');
-  go(i); openNote(i);
+// Hold back = the answer B, with a field for the reason in the same card.
+function hold(i, back) {
+  if ((answerOf(i) === 'B') !== back) pick(i, back ? 'B' : 'A');
+  if (back) document.querySelector('[data-line="' + i + '"]').parentNode.querySelector('textarea').focus({ preventScroll: true });
 }
 
 // All marks of a block share one numbering (1, 2, …), so «arrow 3» is unique per block.
@@ -599,12 +647,13 @@ const firstMark = (b, j) => visuals(b).slice(0, j).reduce((n, v) => n + (v.marks
 const hasVariants = b => !!b && b.kind !== 'compare' && visuals(b).length >= 2 && visuals(b).every(v => v.img || v.src);
 // A pick's variants carry the answer letters. Pictures of a question carry numbers, because its letters are the answers.
 const viewKey = (b, j) => b.kind === 'pick' ? L(j) : String(j + 1);
+const viewLabel = (b, j) => b.kind !== 'pick' && visuals(b).every(v => v.label && v.label.length <= 60 / visuals(b).length) ? visuals(b)[j].label : viewKey(b, j);
 const viewName = (b, j) => [viewKey(b, j), visuals(b)[j].name || visuals(b)[j].label].filter(Boolean).join(' · ');
 const canFlip = b => hasVariants(b) || (b?.kind === 'compare' && !b.before.file);
 
 const VIS = {}; // visual element id -> { v, first }: which spec visual it shows and its first mark number
 // Media in the feed and in the full-screen viewer share the same mark numbering.
-function visual(v, device, firstMark, caption, open = '') {
+function visual(v, device, firstMark, caption, open = '', whole = false) {
   const stamp = v.commit ? '<span class="stamp" title="' + esc(v.commit) + '">' + sha(v.commit) + '</span>' : '';
   const cap = caption || (open && stamp) ? '<figcaption class="side">' + esc(caption) + stamp +
     (open ? '<button onclick="' + open + '">Full image ↗</button>' : '') + '</figcaption>' : '';
@@ -620,9 +669,10 @@ function visual(v, device, firstMark, caption, open = '') {
       (size ? ' width="' + size[0] + '" height="' + size[1] + '"' + (open ? ' loading="lazy"' : '') : '') + '>'
     : '<div class="frame" data-src="' + src + '" data-device="' + device + '"></div>';
   const button = open && (v.img || v.name);
-  return start + '<div class="vis" id="' + id + '">' +
+  const zoom = open && v.img;
+  return start + (zoom ? '<div class="zoom">' : '') + '<div class="vis" id="' + id + '">' +
     (button ? '<button class="shot" aria-label="Full image – ' + label + '" onclick="' + open + '">' + media + '</button>' : media) +
-    '<svg class="marks"></svg></div></figure>';
+    '<svg class="marks"></svg></div>' + (zoom ? '</div>' : '') + (whole ? '<button class="whole" onclick="' + open + '"><span><img src="' + src + '" alt="" loading="lazy"' + (size ? ' width="' + size[0] + '" height="' + size[1] + '"' : '') + '><i></i></span>The whole picture.<br>Opens large.</button>' : '') + '</figure>';
 }
 
 // All pictures of a block load when it comes near, also the hidden sides that lazy loading alone would skip.
@@ -638,10 +688,46 @@ function imageLoaded(img) {
   if (!img.isConnected) return;
   if (img.closest('.variants')) layout(img.closest('article, dialog'));
   else sizeImage(img);
+  const cmp = img.closest('article .cmp:not(.variants)');
+  if (cmp) { fitCompare(cmp); cmp.querySelectorAll('.vis img').forEach(sizeImage); }
 }
 
 // Width / height of a picture, from the server until it has loaded. NaN if nobody knows it yet.
 const ratioOf = img => img.naturalWidth ? img.naturalWidth / img.naturalHeight : img.getAttribute('width') / img.getAttribute('height');
+const scaleOf = (img, device) => Math.min(img.naturalWidth || +img.getAttribute('width'), DEVICE[device]?.[0] || DEVICE.phone[0]); // CSS pixels on its own device
+// Put the spot x/y (in %) of a picture `width` wide into the middle of its box, without a gap at the edges.
+function aim(box, el, width, ratio, x, y) {
+  const w = box.clientWidth, h = box.clientHeight, height = width / ratio, clamp = (n, max) => Math.max(0, Math.min(n, max));
+  const left = clamp(width * x / 100 - w / 2, width - w), top = clamp(height * y / 100 - h / 2, height - h);
+  el.style.left = -left + 'px'; el.style.top = -top + 'px';
+  return { left: left / width, top: top / height, width: Math.min(1, w / width), height: Math.min(1, h / height) };
+}
+// Two pictures beside the answers: as they are, zoomed to the change, or one at a time. Under 60 % of its real size a
+// screen is hard to read.
+function fitCompare(cmp) {
+  const b = R.blocks[+cmp.closest('article').dataset.i], sides = [b.before, b.after], figs = [...cmp.querySelectorAll('.fig')];
+  const images = figs.map(f => f.querySelector('.vis img'));
+  const real = images.map(img => img && ratioOf(img) ? scaleOf(img, b.device) : 0), column = (cmp.clientWidth - 24) / 2;
+  const marks = sides.map(v => v.marks?.[0] || b.after.marks?.[0] || b.before.marks?.[0]);
+  const small = innerWidth >= 800 && !cmp.matches('.strips') && real.every(Boolean) && real.some(w => column < w * .6);
+  // Set each class once: a class that goes and comes back changes the height, and the page jumps.
+  cmp.classList.toggle('single', small && !marks[0]);
+  cmp.classList.toggle('zoomed', small && !!marks[0]);
+  if (!small || !marks[0]) return;
+  figs.forEach((f, j) => {
+    const vis = f.querySelector('.vis'), ratio = ratioOf(images[j]), part = f.querySelector('.whole i');
+    vis.style.setProperty('--real', real[j] + 'px');
+    const seen = aim(f.querySelector('.zoom'), vis, real[j], ratio, marks[j].x, marks[j].y);
+    for (const side in seen) part.style[side] = seen[side] * 100 + '%';
+  });
+}
+// All pictures of a block side by side, if a very wide window shows each at 60 % of its real size or more.
+function spread(group) {
+  const count = group.querySelectorAll('.fig').length, b = R.blocks[+group.closest('article').dataset.i];
+  const each = (group.closest('.view').clientWidth - 28 * (count - 1)) / count;
+  group.style.setProperty('--count', count);
+  group.classList.toggle('spread', innerWidth >= 1800 && each >= .6 * (DEVICE[b.device] || DEVICE.phone)[0]);
+}
 function sizeImage(img) {
   const el = img.closest('.vis'), ratio = ratioOf(img);
   if (!el || !ratio) return;
@@ -684,6 +770,15 @@ function sizeFrames(root) {
   });
 }
 function layout(root = document) {
+  if (root.matches?.('article')) root = root.parentNode;
+  root.querySelectorAll('article .variants').forEach(spread);
+  root.querySelectorAll('article .cmp:not(.variants)').forEach(fitCompare);
+  root.querySelectorAll('.line .crop img').forEach(img => {
+    if (!img.naturalWidth) return;
+    const box = img.parentNode, width = Math.max(box.clientWidth, .8 * scaleOf(img, R.blocks[+box.dataset.i].device));
+    img.style.width = width + 'px';
+    aim(box, img, width, ratioOf(img), +img.dataset.x, +img.dataset.y);
+  });
   // Use the narrowest aspect ratio for the whole set, including late-loading screenshots.
   root.querySelectorAll('.variants').forEach(group => {
     const ratios = [...group.querySelectorAll('img')].map(ratioOf).filter(Boolean);
@@ -708,7 +803,7 @@ function sizeMarks(id, ratio) {
   const W = 1000, H = W * ratio, px = W / (el.clientWidth || 300); // viewBox units per CSS pixel
   const r = 11 * px, edge = '" stroke="#fff" stroke-width="' + 1.5 * px + '"/>';
   const ms = v.marks.map((m, i) => ({ m, n: first + i, tx: m.x / 100 * W, ty: m.y / 100 * H }));
-  placePins(ms, W, H, r);
+  placePins(ms, W, H, r, el.closest('.zoomed') ? 0 : r);
   let tails = '', heads = '';
   ms.forEach(({ m, n, tx, ty, cx, cy }) => {
     const color = 'var(--' + tagOf(m) + ')', a = Math.atan2(ty - cy, tx - cx), far = Math.hypot(tx - cx, ty - cy);
@@ -722,12 +817,13 @@ function sizeMarks(id, ratio) {
   el.querySelector('svg.marks').outerHTML = '<svg class="marks" viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">' + tails + heads + '</svg>';
 }
 
-// Put each pin head above its spot, or at the nearest place inside the picture that covers no other head and no spot.
+// Put each pin head above its spot, or at the nearest place that covers no other head and no spot. At the top and the
+// bottom edge its middle may stand `out` outside the picture, so it does not cover the words it points to.
 const STEPS = Array.from({ length: 25 }, (_, i) => i / 2 - 6);
 const NEARBY = STEPS.flatMap(x => STEPS.map(y => [x, y])).sort((a, b) => Math.hypot(...a) - Math.hypot(...b)); // in head radii
-function placePins(ms, W, H, r) {
+function placePins(ms, W, H, r, out) {
   ms.forEach((p, i) => {
-    const free = ([x, y]) => x >= r && x <= W - r && y >= r && y <= H - r &&
+    const free = ([x, y]) => x >= r && x <= W - r && y >= (out ? -out : r) && y <= H + (out || -r) &&
       ms.slice(0, i).every(q => Math.hypot(q.cx - x, q.cy - y) >= 2.2 * r) &&
       ms.every(q => Math.hypot(q.tx - x, q.ty - y) >= 1.4 * r);
     const spot = [p.tx, p.ty - 2 * r];
@@ -741,8 +837,8 @@ function notes(v, first) {
   const ms = v.marks || []; if (!ms.length) return '';
   return '<ol class="notes">' + ms.map((m, i) => {
     const n = first + i, tag = tagOf(m);
-    return '<li data-n="' + n + '" onclick="focusMark(this)"><span class="n" style="background:var(--' + tag + ')">' + n +
-      '</span><span><span class="tag" style="color:var(--' + tag + ')">' + tag + '</span> ' + esc(m.text) + '</span></li>';
+    return '<li data-n="' + n + '" title="' + tag + '" onclick="focusMark(this)"><span class="n" style="background:var(--' + tag + ')">' + n +
+      '</span><span>' + esc(m.text) + '</span></li>';
   }).join('') + '</ol>';
 }
 
@@ -980,21 +1076,7 @@ function cellDiff(a, b, mb, ma) {
     newCols.length && 'new columns: ' + newCols.map(esc).join(', '), oldCols.length && 'dropped columns: ' + oldCols.map(esc).join(', ')].filter(Boolean).join(' · ') + '</div>';
 }
 
-// Labels follow the block's role. A PR always gets an explicit risk status.
-const flags = {
-  none: ['No risk', 'M12 3l8 3v6q0 6-8 10-8-4-8-10V6z M8.5 12l2.5 2.5 5-5'],
-  risk: ['Risk', 'M12 3L1.5 21h21z M12 9v5m0 3v.2'],
-  unknown: ['Risk unknown', 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M9 9a3 3 0 1 1 4.5 2.6Q12 12 12 14m0 3v.1'],
-  mock: ['Mock', 'M3 5h7v14H3z M14 5h7v14h-7z'],
-  question: ['Question', 'M4 4h16v13H9l-5 4z M8 9h8m-8 4h5'],
-  info: ['Info', 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 11v5m0-9v.1']
-};
-function flag(b) {
-  const pr = b.pr || b.risk || b.kind === 'compare';
-  const type = pr ? (['none','risk'].includes(b.risk) ? b.risk : 'unknown') : b.kind === 'pick' ? 'mock' : b.kind;
-  const [name, path] = flags[type];
-  return '<span class="flag ' + type + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + path + '"/></svg>' + name + '</span>';
-}
+const RISK = '<span class="flag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L1.5 21h21z M12 9v5m0 3v.2"/></svg>Risk</span>';
 
 function choices(b, i) {
   if (!b.options?.length) return '';
@@ -1002,14 +1084,21 @@ function choices(b, i) {
   return label + '<div class="choices" role="group" aria-label="' + esc(b.title) + '">' + b.options.map((o, j) => {
     const l = L(j), picked = picks[i + 1] === l;
     return '<button class="choice' + (picked ? ' on' : suggest(i) === l ? ' sug' : '') + '" aria-pressed="' + picked +
-      '" onclick="pick(' + i + ',\'' + l + '\')"><span class="radio"></span><span><b>' + l + '<span> · ' + esc(o.name) + '</span>' + (b.recommend === l ? ' <span class="star" title="Recommended">★</span>' : '') + '</b>' +
+      '" onclick="choose(' + i + ',\'' + l + '\')"><span class="radio"></span><span><b>' + l + '<span> · ' + esc(o.name) + '</span>' + (b.recommend === l ? ' <span class="star" title="Recommended">★</span>' : '') + '</b>' +
       (o.desc && b.kind !== 'pick' ? '<small>' + rich(o.desc) + '</small>' : '') + '</span></button>';
   }).join('') + '</div>';
 }
 
+// The same answers, short, for the bar of a phone.
+const answerButtons = (b, i) => b.options.map((o, j) => {
+  const l = L(j), picked = picks[i + 1] === l;
+  return '<button class="choice' + (picked ? ' on' : suggest(i) === l ? ' sug' : '') + '" aria-pressed="' + picked + '" onclick="choose(' + i + ',\'' + l + '\')"><b>' +
+    l + ' · ' + esc(o.name) + (b.recommend === l ? ' <span class="star">★</span>' : '') + '</b></button>';
+}).join('');
+
 function recommendation(b) {
-  const rec = b.recommend && b.options?.[letterAt(b.recommend)];
-  return rec ? '<div class="call"><span class="star">★ ' + esc(b.recommend) + '</span> ' + rich(b.why || rec.name) + '</div>' : '';
+  const rec = b.why && b.recommend && b.options?.[letterAt(b.recommend)];
+  return rec ? '<div class="call"><span class="star">★ ' + esc(b.recommend) + '</span> ' + rich(b.why) + '</div>' : '';
 }
 
 function block(b, i) {
@@ -1046,8 +1135,8 @@ function block(b, i) {
       // Two thin strips, such as a toolbar, stand one above the other: side by side they get too small.
       const thin = v => SIZES[v.img]?.[0] > 4 * SIZES[v.img]?.[1];
       body = '<div class="cmp' + fit + (thin(b.before) && thin(b.after) ? ' strips' : '') + '">' +
-        visual(b.before, dev, 1, b.before.label || 'Before', open(0)) +
-        visual(b.after, dev, afterFirst, b.after.label || 'After', open(1)) +
+        visual(b.before, dev, 1, b.before.label || 'Before', open(0), true) +
+        visual(b.after, dev, afterFirst, b.after.label || 'After', open(1), true) +
         switches(b) + '</div>';
     }
     body += notes(b.before, 1) + notes(b.after, afterFirst);
@@ -1060,15 +1149,14 @@ function block(b, i) {
   }
   const head = b.commit || b.after?.commit || b.visual?.commit || R.commit;
   return '<article data-i="' + i + '"><div class="copy"><div class="by"><b>' + String(k).padStart(2, '0') + '</b>' +
-    '<span>' + esc(b.pr || R.project) + (head ? '<span class="stamp" title="' + esc(head) + '">' + sha(head) + '</span>' : '') +
-    '</span>' + flag(b) + '</div>' +
+    (b.risk === 'risk' ? RISK : '') + '</div>' +
     (changed.has(k) ? '<div class="change">Changed since review</div>' : '') +
     '<h2>' + esc(b.title) + '</h2>' + (b.question ? '<div class="q muted">' + rich(b.question) + '</div>' : '') +
     '</div><div class="view">' + body + '</div><div class="actions">' +
     choices(b, i) + recommendation(b) + '<div class="end"><details class="note"' + (noteText[k] ? ' open' : '') + '><summary onclick="openNote(' + i + ', event)">✎ ' + (noteText[k] ? 'Note' : 'Add note') + '</summary>' +
     '<textarea aria-label="Note for block ' + k + '" rows="2" placeholder="Note for the agent" oninput="grow(this); setNote(' + k + ',this.value)">' +
     esc(noteText[k]) + '</textarea></details><button aria-pressed="' + later.has(k) + '" onclick="markLater(' + k + ',this)">⚑ Mark for later</button></div></div>' +
-    (more ? '<div class="extras">' + more + '</div>' : '') + '</article>';
+    (more || b.pr || head ? '<div class="extras">' + more + '<p class="version muted">' + [b.pr && esc(b.pr), head && 'Version <span title="' + esc(head) + '">' + sha(head) + '</span>'].filter(Boolean).join(' · ') + '</p></div>' : '') + '</article>';
 }
 
 // One tap or T opens the note with the cursor in it. The focus must happen inside the tap, or a phone shows no keyboard.
@@ -1095,32 +1183,64 @@ function markLater(k, button) {
   button.setAttribute('aria-pressed', later.has(k)); remember();
 }
 
-// The header and the thumb bar say what is left, and what Send would send.
+// The header, the list at the left and the phone bar say what is answered, and what Send would send.
+const isOpen = i => decides(i) && (!picks[i + 1] || changed.has(i + 1));
+const canSend = () => !STATE.sent?.current && (R.blocks.some((_, i) => answerOf(i) || noteText[i + 1]) || Object.keys(lost).length > 0);
 function updateProgress() {
-  const all = R.blocks.map((_, i) => i).filter(decides);
-  const count = all.filter(i => picks[i + 1] && !changed.has(i + 1)).length, open = all.length - count;
-  const progress = document.getElementById('progress');
+  const all = R.blocks.map((_, i) => i).filter(decides), open = all.filter(isOpen).length;
+  const progress = document.getElementById('progress'), answered = all.filter(answerOf).length, isSent = STATE.sent?.current;
   progress.style.minWidth = (String(all.length).length * 2 + 4) + 'ch';
-  progress.textContent = count + ' of ' + all.length;
-  document.getElementById('next').disabled = !open;
+  progress.textContent = all.length - open + ' of ' + all.length;
   if (viewer.open) viewer.querySelector('.step button:nth-child(2)').disabled = !open;
-  const answered = all.filter(answerOf).length, isSent = STATE.sent?.current;
-  document.querySelector('.bar .review').innerHTML = isSent ? 'Sent ✓' : 'Send ' + (answered ? answered + ' answer' + (answered > 1 ? 's' : '') : '') + ' <kbd>⌘ ↵</kbd>';
-  const [, main, total] = document.getElementById('thumb').children;
-  main.textContent = isSent ? 'Sent ✓' : !open || STATE.signoff && !all.some(i => !answerOf(i)) ? 'Check and send' : 'Next open';
-  main.onclick = main.textContent === 'Next open' ? nextOpen : showReview;
-  total.textContent = progress.textContent;
+  const send = document.querySelector('.bar .review');
+  send.textContent = isSent ? 'Sent ✓' : answered ? 'Send ' + answered + ' answer' + (answered > 1 ? 's' : '') : 'Send';
+  send.disabled = !isSent && !canSend();
+  document.getElementById('dots').innerHTML = all.map(i => '<a href="#' + (i + 1) + '" tabindex="-1" aria-hidden="true" title="' + esc(R.blocks[i].title) + '" data-dot="' + i + '" class="' + (isOpen(i) ? '' : 'on') +
+    '" onclick="moveTo(' + i + ');return false"></a>').join('');
+  document.querySelectorAll('#list .o').forEach((line, i) => {
+    const letter = picks[i + 1], again = changed.has(i + 1);
+    line.classList.toggle('on', !!letter); line.classList.toggle('change', again);
+    line.querySelector('.n').textContent = letter && !again ? '✓' : i + 1;
+    line.querySelector('small').textContent = again ? 'Changed since you picked' : letter ? letter + ' · ' + R.blocks[i].options[letterAt(letter)].name : '';
+  });
   document.querySelectorAll('[data-line]').forEach(line => {
     const i = +line.dataset.line, isHeld = !!picks[i + 1] && picks[i + 1] !== STATE.suggested[i + 1];
     line.querySelector('.n').textContent = isHeld ? '✕' : i + 1;
     line.classList.toggle('held', isHeld);
+    const [ship, back] = line.parentNode.querySelectorAll('.ship button');
+    if (!ship) return;
+    ship.setAttribute('aria-pressed', !isHeld); back.setAttribute('aria-pressed', isHeld);
+    const reason = line.parentNode.querySelector('textarea');
+    if (reason !== document.activeElement) reason.value = noteText[i + 1] || '';
   });
+  showActive();
   const ship = document.getElementById('ship');
   if (!ship) return;
   const held = all.filter(i => answerOf(i) !== 'A').length;
   ship.textContent = isSent ? 'Sent ✓' : held ? 'Ship ' + (all.length - held) + ', hold ' + held + ' back' : 'Ship all ' + all.length;
   ship.disabled = !!isSent || all.some(i => changed.has(i + 1));
 }
+
+// Mark the active block in the header and in the list, and put its answers into the bar of a phone.
+function showActive() {
+  const i = activeBlock(), start = atStart();
+  document.querySelectorAll('[data-dot]').forEach(dot => dot.classList.toggle('cur', !start && +dot.dataset.dot === i));
+  document.querySelectorAll('#list .o').forEach((line, j) => {
+    const on = !start && i === j;
+    if (on && !line.classList.contains('cur')) line.scrollIntoView({ block: 'nearest' });
+    line.classList.toggle('cur', on);
+  });
+  const thumb = document.getElementById('thumb'), isSent = STATE.sent?.current, b = R.blocks[i], answered = R.blocks.filter((_, j) => decides(j) && answerOf(j)).length, open = R.blocks.some((_, j) => isOpen(j));
+  const next = open ? '<button class="main" onclick="nextOpen()">' + (start ? 'Go through them' : 'Next open question') + '</button>'
+    : '<button class="main" onclick="moveTo(' + (start ? 0 : i + 1) + ')">Next</button>';
+  const html = '<div class="move"><button aria-label="Back"' + (start || !i ? ' disabled' : '') + ' onclick="moveTo(' + (i - 1) + ')">‹ Back</button><button aria-label="Next"' + (i + 1 === articles.length ? ' disabled' : '') +
+    ' onclick="moveTo(' + (start ? 0 : i + 1) + ')">' + (start ? 'Start' : i + 1 + ' of ' + articles.length) + ' ›</button>' + (start ? '' : '<button onclick="openNote(' + i + ')">✎ Note</button>') +
+    '<button class="send' + (open || isSent ? '' : ' ready') + '"' + (isSent || canSend() ? '' : ' disabled') + ' onclick="send()">' + (isSent ? 'Sent ✓' : 'Send' + (answered ? ' ' + answered : '')) + '</button></div>' +
+    '<div>' + (start || !b?.options?.length ? next : answerButtons(b, i)) + '</div>';
+  if (thumb.dataset.html !== html) thumb.innerHTML = thumb.dataset.html = html;
+}
+// Is the start of a sign-off on the screen, above the first block?
+const atStart = () => !viewer.open && !!document.getElementById('overview') && articles[0]?.getBoundingClientRect().top > innerHeight / 2;
 
 // A picture in the lower half of the screen can belong to a different block than the feed header.
 function activeBlock() {
@@ -1143,18 +1263,17 @@ function nextOpen() {
   const from = !viewer.open && articles[0]?.getBoundingClientRect().top > innerHeight / 3 ? -1 : activeBlock();
   for (let step = 1; step <= articles.length; step++) {
     const i = (from + step) % articles.length;
-    if (R.blocks[i].options?.length && (!picks[i + 1] || changed.has(i + 1))) return moveTo(i);
+    if (isOpen(i)) return moveTo(i);
   }
-  showReview();
 }
 
 // View buttons only change the picture. The separate choices below record the answer.
 function switches(b) {
   const variants = hasVariants(b);
-  const labels = variants ? visuals(b).map((_, j) => viewKey(b, j)) : ['Before', 'After'];
-  return (variants ? '<div class="tabs views" role="group" aria-label="View variant"><span>View</span>' : '<div class="tabs">') +
+  const labels = variants ? visuals(b).map((_, j) => viewLabel(b, j)) : ['Before', 'After'];
+  return (variants ? '<div class="tabs views" role="group" aria-label="View variant">' + (labels[0].length < 3 ? '<span>View</span>' : '') : '<div class="tabs">') +
     labels.map((name, j) => '<button' + (variants ? ' aria-label="View ' + esc(viewName(b, j)) + '"' : '') +
-      ' onclick="switchSide(' + j + ', this.closest(&quot;.cmp, dialog&quot;), this)">' + name + '</button>').join('') + '</div>';
+      ' onclick="switchSide(' + j + ', this.closest(&quot;.cmp, dialog&quot;), this)">' + esc(name) + '</button>').join('') + '</div>';
 }
 
 // The text of each picture in `shown`: name, description and marks. switchSide() shows the one for the visible picture.
@@ -1187,16 +1306,15 @@ function openImage(i, j) {
     (variants || media.some(v => v.marks?.length) ? descriptions(b, media, variants) : '') +
     choices(b, i) + recommendation(b) + '<button class="to-note" onclick="openNote(' + i + ')">✎ ' + (noteText[i + 1] ? 'Note' : 'Add note') + '</button>' + '<div class="step"><button onclick="moveTo(' + (i - 1) + ')"' + (i ? '' : ' disabled') +
     '>← Prev</button><button onclick="nextOpen()">Next open</button><button onclick="moveTo(' + (i + 1) +
-    ')"' + (i + 1 === articles.length ? ' disabled' : '') + '>Next →</button></div></div>' +
-    '<div class="keys"></div>';
-  viewer.querySelector('.step button:nth-child(2)').disabled = document.getElementById('next').disabled;
+    ')"' + (i + 1 === articles.length ? ' disabled' : '') + '>Next →</button></div></div>';
+  viewer.querySelector('.step button:nth-child(2)').disabled = !R.blocks.some((_, j) => isOpen(j));
   if (!viewer.open) {
     viewer.dataset.start = i;
     viewer.showModal();
   }
   placeStatus();
   switchSide(media.length > 1 ? j : 0);
-  updateKeys();
+  showActive();
   layout(viewer);
   const first = media[media.length > 1 ? j : 0].marks?.[0];
   if (first) requestAnimationFrame(() => centre(first)); // a phone shows a part of a wide picture: start at the change
@@ -1241,98 +1359,73 @@ viewer.onclose = () => {
     (fig.querySelector('.shot') || fig.querySelector('.side button'))?.focus({ preventScroll: true });
   }
   placeStatus();
-  updateKeys();
+  showActive();
 };
 
-function showReview() {
+// Send, or show what happened after it.
+function send() {
+  return STATE.sent?.current ? showReceipt() : sendRound();
+}
+function showReceipt() {
   navigation++;
   if (viewer.open) viewer.close();
-  flushNote();
-  renderReview();
+  renderReceipt();
   if (!review.open) review.showModal();
   placeStatus();
 }
-// Before Send: what is open, what differs from the suggestion or has a note, and the rest folded. After Send: what happens.
-function renderReview(edit = false) {
-  const pane = review.querySelector('.pane'), foot = review.querySelector('.foot'), title = document.getElementById('review-title');
-  const all = R.blocks.map((_, i) => i), decisions = all.filter(decides), s = STATE.sent;
+function renderReceipt() {
+  const s = STATE.sent;
+  if (!s?.current) return review.close();
+  const pane = review.querySelector('.pane'), title = document.getElementById('review-title');
+  const all = R.blocks.map((_, i) => i), decisions = all.filter(decides);
   const row = i => {
-    const b = R.blocks[i], letter = answerOf(i), option = letter && b.options?.[letterAt(letter)];
-    return '<a class="line" href="#' + (i + 1) + '" onclick="go(' + i + ');return false"><b class="n">' + (i + 1) + '</b><span class="t">' + esc(b.title) + (later.has(i + 1) ? ' ⚑' : '') +
-      '</span><span class="go" aria-hidden="true">›</span>' + (changed.has(i + 1) ? '<span class="change">Changed since you picked</span>' : '') +
-      (option ? '<span class="rnote">' + letter + ' · ' + esc(option.name) + (STATE.suggested[i + 1] === letter || b.recommend === letter ? ' <span class="star">★</span>' : '') + '</span>' : '') +
+    const letter = answerOf(i), option = letter && R.blocks[i].options?.[letterAt(letter)];
+    return '<a class="line" href="#' + (i + 1) + '" onclick="go(' + i + ');return false"><b class="n">' + (i + 1) + '</b><span class="t">' + esc(R.blocks[i].title) +
+      '</span><span class="go" aria-hidden="true">›</span>' + (option ? '<span class="rnote">' + letter + ' · ' + esc(option.name) + '</span>' : '') +
       (noteText[i + 1] ? '<span class="rnote">«' + esc(noteText[i + 1]) + '»</span>' : '') + '</a>';
   };
-  const lines = rows => '<div class="lines">' + rows.map(i => '<div>' + row(i) + '</div>').join('') + '</div>';
-  const part = (name, rows) => rows.length ? '<h2>' + name + ' (' + rows.length + ')</h2>' + lines(rows) : '';
-  const fold = (name, rows) => rows.length ? '<details class="extra"><summary>' + name + '<span>›</span></summary>' + lines(rows) + '</details>' : '';
   const answers = n => n + ' answer' + (n === 1 ? '' : 's');
-  const answered = decisions.filter(answerOf), withAnswer = all.filter(i => answerOf(i) || noteText[i + 1]);
-  if (s?.current && !edit) {
-    title.textContent = 'Sent ✓';
-    const time = at => '<time>' + esc(at.slice(11, 16)) + '</time>';
-    const steps = [{ text: 'You sent it', at: s.at, done: true }, s.read ? { text: 'The agent has read it', at: s.read, done: true }
-      : { text: STATE.listening ? 'The agent reads it now' : 'No agent listens now. Write «sent» in its chat.', done: false }, ...STATE.steps];
-    pane.innerHTML = '<p class="muted">' + esc(R.title) + ' · ' + answers(answered.length) + '</p><ol class="steps">' +
-      steps.map(x => '<li class="' + (x.done ? 'done' : 'now') + '"><i>' + (x.done ? '✓' : '') + '</i>' + esc(x.text) + (x.at ? time(x.at) : '') + '</li>').join('') + '</ol>' +
-      (!s.read && !STATE.listening && STATE.thread ? '<p><a href="' + esc(STATE.thread) + '" target="_blank" rel="noopener">Open the chat ↗</a></p>' : '') +
-      '<div class="after"><a class="confirm" hidden></a><a class="confirm alt" href="../../../">Back to «For you»</a></div>' +
-      '<button class="extra" onclick="renderReview(true)">Change an answer<span>›</span></button>' + fold('Your ' + answers(answered.length), withAnswer);
-    foot.innerHTML = '';
-    if (typeof ForYou !== 'undefined') ForYou.next('r/' + location.pathname.split('/').slice(-3).join('/'), 1, { base: '../../../' }).then(next => {
-      const link = pane.querySelector('.after a');
-      if (!next || !link) return;
-      link.href = '../../../' + next.url; link.textContent = 'Next: ' + next.title + ' · ' + next.minutes + ' min'; link.hidden = false;
-    }).catch(() => {});
-    return;
-  }
-  title.textContent = 'Before you send';
-  reviewed = shown();
-  const outdated = decisions.filter(i => changed.has(i + 1)), open = decisions.filter(i => !answerOf(i));
-  const other = all.filter(i => !outdated.includes(i) && !open.includes(i) && (noteText[i + 1] || picks[i + 1] && picks[i + 1] !== R.blocks[i].recommend));
-  const same = decisions.filter(i => ![...outdated, ...open, ...other].includes(i)), untouched = same.filter(i => !picks[i + 1]).length;
-  pane.innerHTML = '<p class="muted">' + esc(R.title) + '</p>' + part('Changed since you picked – pick again', outdated) + part('Still open', open) +
-    part('Different from the suggestion, or with a note', other) +
-    Object.entries(lost).map(([name, note]) => '<h2>The agent removed this question. Your note still goes with your answer.</h2><p><b>' + esc(name) + '</b><br>' + esc(note) + '</p>').join('') +
-    fold(same.length + ' as suggested ★' + (untouched ? ' (' + untouched + ' not touched)' : ''), same);
-  foot.innerHTML = outdated.length ? '<button class="confirm" onclick="go(' + outdated[0] + ')">Look at the changes</button>'
-    : '<button class="confirm" onclick="sendRound()">Send ' + (s ? 'again: ' : '') + answers(answered.length) + ' <kbd>⌘ ↵</kbd></button>' +
-      (open.length ? '<p class="muted">' + (open.length === 1 ? 'One stays' : open.length + ' stay') + ' open. The agent asks again if it needs ' + (open.length === 1 ? 'it' : 'them') + '.</p>' : '');
+  const answered = decisions.filter(answerOf), withAnswer = all.filter(i => answerOf(i) || noteText[i + 1]), open = decisions.length - answered.length;
+  title.textContent = 'Sent ✓';
+  const time = at => '<time>' + esc(at.slice(11, 16)) + '</time>';
+  const steps = [{ text: 'You sent it', at: s.at, done: true }, s.read ? { text: 'The agent has read it', at: s.read, done: true }
+    : { text: STATE.listening ? 'The agent reads it now' : 'No agent listens now. Write «sent» in its chat.', done: false }, ...STATE.steps];
+  pane.innerHTML = '<p class="muted">' + esc(R.title) + ' · ' + answers(answered.length) + (open ? ', ' + open + ' left open' : '') + '</p><ol class="steps">' +
+    steps.map(x => '<li class="' + (x.done ? 'done' : 'now') + '"><i>' + (x.done ? '✓' : '') + '</i>' + esc(x.text) + (x.at ? time(x.at) : '') + '</li>').join('') + '</ol>' +
+    (!s.read && !STATE.listening && STATE.thread ? '<p><a href="' + esc(STATE.thread) + '" target="_blank" rel="noopener">Open the chat ↗</a></p>' : '') +
+    '<div class="after"><a class="confirm" hidden></a><a class="confirm alt" href="../../../">Back to «For you»</a></div>' +
+    (withAnswer.length ? '<details class="extra"><summary>Look at an answer, or change it<span>›</span></summary><div class="lines">' + withAnswer.map(i => '<div>' + row(i) + '</div>').join('') + '</div></details>' : '');
+  if (typeof ForYou !== 'undefined') ForYou.next('r/' + location.pathname.split('/').slice(-3).join('/'), 1, { base: '../../../' }).then(next => {
+    const link = pane.querySelector('.after a');
+    if (!next || !link) return;
+    link.href = '../../../' + next.url; link.textContent = 'Next: ' + next.title + ' · ' + next.minutes + ' min'; link.hidden = false;
+  }).catch(() => {});
 }
 
-// The footer and help panel describe the shortcuts available in the active view.
-function shortcuts(includeJump = false) {
-  if (review.open) return [['⌘ ↵', 'Send'], ['G', 'All pages'], ['Esc', 'Close']];
+// The help panel shows the keys of the active view.
+function shortcuts() {
+  if (review.open) return [['G', 'All pages'], ['Esc', 'Close']];
   const i = activeBlock(), b = R.blocks[i];
   const keys = [];
   if (articles.length) {
     keys.push(['↑ ↓', 'Blocks']);
-    if (includeJump) keys.push(['N', 'Next open']);
+    keys.push(['N', 'Next open']);
     const last = Math.min(9, articles.length);
-    if (includeJump) keys.push([last === 1 ? '1' : '1–' + last, 'Jump']);
+    keys.push([last === 1 ? '1' : '1–' + last, 'Jump']);
   }
   if (canFlip(b)) keys.push(['← →', !hasVariants(b) ? 'Before / After' : b.kind === 'pick' ? 'Options' : 'Pictures']);
   if (b?.options?.length) keys.push([b.options.length === 1 ? 'A' : 'A–' + L(b.options.length - 1), 'Pick']);
   if (b && blockMarks(b).length) {
     if (!viewer.open || canFlip(b)) keys.push(['M', 'Step marks']);
-    if (includeJump && (viewer.open ? viewer : articles[i]).querySelector('.vis')) keys.push(['H', 'Marks']);
+    if ((viewer.open ? viewer : articles[i]).querySelector('.vis')) keys.push(['H', 'Marks']);
   }
   if (b && visuals(b).some(v => v.img || v.src)) keys.push(['F', viewer.open && canFlip(b) ? 'Flip' : 'Large']);
   keys.push(['T', 'Note']);
-  if (includeJump) keys.push(['⌫', 'Clear the pick'], ['G', 'All pages']);
-  if (document.body.classList.contains('with-list')) keys.push(['J K', 'Next page']);
-  if (wide.matches && includeJump) keys.push(['L', 'Show or hide the list']);
-  if (viewer.open) keys.push(['Esc', 'Close']); else if (includeJump) keys.push(['⌘ ↵', 'Send']);
+  keys.push(['⌫', 'Clear the pick'], ['J K', 'Next page'], ['G', 'All pages']);
+  if (wide.matches) keys.push(['L', 'Show or hide the list']);
+  if (viewer.open) keys.push(['Esc', 'Close']);
+  keys.push(['⌘ ↵', 'Send']);
   return keys;
-}
-
-function updateKeys() {
-  const bar = viewer.open ? viewer.querySelector('.keys') : document.getElementById('keys');
-  const i = activeBlock();
-  bar.innerHTML = (articles.length ? '<b>Block ' + (i + 1) + '</b>' : '') +
-    shortcuts().map(([key, label]) =>
-      '<span><kbd>' + key + '</kbd> ' + label + '</span>').join('') +
-    '<button onclick="showHelp()"><kbd>?</kbd> All keys</button>';
 }
 
 function showHelp() {
@@ -1340,7 +1433,7 @@ function showHelp() {
   const i = activeBlock();
   const flip = hasVariants(R.blocks[i]) ? 'Open and cycle through variants' : canFlip(R.blocks[i]) ? 'Compare and flip Before / After' : 'Large picture';
   help.querySelector('.pane').innerHTML = (review.open || !articles.length ? '' : '<p>Block ' + (i + 1) + ' · ' + esc(R.blocks[i].title) + '</p>') +
-    shortcuts(true).map(([key, label]) => '<p>' + (key === 'F' ? flip : label) +
+    shortcuts().map(([key, label]) => '<p>' + (key === 'F' ? flip : label) +
       '<kbd>' + key + '</kbd></p>').join('') + '<p>Close shortcuts <kbd>Esc</kbd></p>';
   help.showModal();
   placeStatus();
@@ -1581,17 +1674,18 @@ function refresh() {
   return run;
 }
 function answersChanged() {
-  renderReview();
   if (news.hidden) showStatus('new answers from another device – check, then send', 'show err');
 }
 // The Send button. The agent gets exactly what this page shows: if another device answered in the meantime, the page
 // shows that answer and waits for a second tap. The open suggestions become picks.
 const shown = () => JSON.stringify([picks, noteText]);
-let sending = false, reviewed = ''; // `reviewed` is what the panel «Before you send» shows
+let sending = false;
 async function sendRound() {
-  if (sending) return;
+  if (sending || !canSend()) return;
+  const again = R.blocks.findIndex((_, i) => changed.has(i + 1));
+  if (again >= 0) { showStatus('block ' + (again + 1) + ' changed since you picked – pick again', 'show err'); return moveTo(again); }
   sending = true;
-  const seen = review.open ? reviewed : shown();
+  const seen = shown();
   flushNote();
   let ok = false;
   try {
@@ -1609,7 +1703,7 @@ async function sendRound() {
     showStatus('sent ✓', 'show'); saveTimer = setTimeout(() => showStatus('sent ✓', ''), 1500);
   } catch { showStatus('not sent – try again', 'show err'); }
   finally { sending = false; }
-  if (ok && !review.open) showReview(); else renderReview();
+  if (ok) showReceipt();
 }
 // Keep an open page up to date, and try again what did not reach the server.
 async function sync() {
@@ -1617,8 +1711,7 @@ async function sync() {
   if (Object.keys({ ...queued.picks, ...queued.notes }).length) return save('picks', {});
   const now = () => JSON.stringify([STATE.sent, STATE.steps, STATE.listening, STATE.thread]), before = now();
   const changes = await refresh().catch(() => false);
-  if (review.open && changes) answersChanged();
-  else if (review.open && now() !== before && STATE.sent?.current) renderReview();
+  if (review.open && (changes || now() !== before)) renderReceipt();
 }
 for (const event of ['visibilitychange', 'online', 'focus', 'pageshow']) addEventListener(event, sync);
 setInterval(sync, 15000);
@@ -1645,6 +1738,17 @@ function pick(i, letter) {
   updateChoices(i);
   updateProgress();
   save('picks', { [k]: picks[k] || null });
+}
+
+// A tap on an answer. A new answer leads to the next open question after a moment. The page stays where it is when the
+// human moves on their own, writes a note, or changes an earlier answer. An update that is not to ship needs a reason.
+function choose(i, letter) {
+  const first = isOpen(i), reason = isUpdate(R.blocks[i]) && !/^ship\b/i.test(R.blocks[i].options[letterAt(letter)].name);
+  pick(i, letter);
+  if (reason && !noteText[i + 1]) return openNote(i);
+  if (!first || reason || noteText[i + 1]) return;
+  const at = navigation;
+  setTimeout(() => { if (navigation === at && !document.activeElement.matches('textarea')) nextOpen(); }, 450);
 }
 
 function updateChoices(i) {
@@ -1674,7 +1778,7 @@ function track() {
     const header = document.getElementById('nav').offsetHeight, tops = articles.map(a => a.getBoundingClientRect().top);
     const start = tops.findIndex(top => top > header - 16 && top <= innerHeight / 3);
     const i = start < 0 ? Math.max(0, tops.findLastIndex(top => top <= header)) : start;
-    if (cur !== i) { cur = i; updateKeys(); }
+    cur = i; showActive();
   }
   clearTimeout(positionTimer); positionTimer = setTimeout(remember, 150);
 }
@@ -1683,8 +1787,7 @@ async function go(i, push = true, top = null) {
   if (review.open) review.close();
   if (viewer.open) viewer.close();
   flushNote();
-  i = Math.max(0, Math.min(i, articles.length));
-  if (i === articles.length) return showReview();
+  i = Math.max(0, Math.min(i, articles.length - 1));
   const request = ++navigation, startY = scrollY;
   await Promise.all(ready.slice(0, i + 1));
   // Also respect a scroll away from the top during initial restoration (e.g. assistive navigation).
@@ -1698,7 +1801,7 @@ function positionBlock(i, push = true, top = null) {
   if (push && location.hash !== '#' + (i + 1)) history.replaceState(null, '', '#' + (i + 1));
   if (top === null) articles[i].scrollIntoView();
   else scrollBy(0, articles[i].getBoundingClientRect().top - top);
-  cur = i; jumpY = scrollY; updateKeys();
+  cur = i; jumpY = scrollY; showActive();
   remember();
 }
 
@@ -1731,7 +1834,7 @@ function setFocus(i, n) {
     const target = a.querySelector('.mark.on, .b.on') || a.querySelector('.notes .on');
     const rect = target?.getBoundingClientRect();
     if (rect && (rect.top < document.getElementById('nav').offsetHeight ||
-        rect.bottom > innerHeight - document.getElementById('keys').offsetHeight)) {
+        rect.bottom > innerHeight)) {
       target.scrollIntoView({ block: 'center' });
       jumpY = scrollY;
     }
@@ -1753,8 +1856,8 @@ function stepSide(i, step) {
 
 function onShortcut(e) {
   if (!R || e.isComposing || help.open || rounds.open) return;
-  // ⌘ Enter: first the check, then Send. It works from inside a note too.
-  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); return review.open && review.querySelector('.foot .confirm') ? sendRound() : showReview(); }
+  // ⌘ Enter sends, from inside a note too.
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); return send(); }
   if (e.key === 'Escape' && e.target.closest?.('textarea')) { e.preventDefault(); return e.target.blur(); }
   if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('textarea, input, select')) return;
   const i = activeBlock(), b = R.blocks[i], k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -1762,12 +1865,12 @@ function onShortcut(e) {
   if (k === '?') { e.preventDefault(); showHelp(); return; }
   if ((k === 'Enter' || k === ' ') && e.target.closest('button, a, summary')) return;
   if (review.open) return;
-  if (!articles.length && k !== '0' && k !== 'r') return;
+  if (!articles.length) return;
   if (k === 'h') {
     if (!(viewer.open ? viewer : articles[i]).querySelector('.vis')) return;
     document.body.classList.toggle('nomarks');
   }
-  else if (/^[a-e]$/i.test(k) && b?.options?.[k.toUpperCase().charCodeAt(0) - 65]) pick(i, k.toUpperCase());
+  else if (/^[a-e]$/i.test(k) && b?.options?.[k.toUpperCase().charCodeAt(0) - 65]) choose(i, k.toUpperCase());
   else if (k === 'Backspace' && picks[i + 1]) pick(i, null);
   else if (k === 't') openNote(i);
   else if (k === 'l' && wide.matches) showList(true);
@@ -1792,7 +1895,6 @@ function onShortcut(e) {
   else if ((k === 'ArrowRight' || k === 'ArrowLeft') && canFlip(b)) stepSide(i, k === 'ArrowRight' ? 1 : -1);
   else if (k === 'Enter' && !viewer.open) go(i + 1);
   else if (/^[1-9]$/.test(k) && +k <= articles.length) moveTo(+k - 1);
-  else if (k === '0' || k === 'r') showReview();
   else return;
   e.preventDefault();
 }

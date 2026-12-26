@@ -1,11 +1,10 @@
 // The «For you» list: every page, question and task that waits for the human, from foryou.json.
-// ForYou.mount(element, { base, current }) draws it and keeps it up to date. `base` is the path to the kit, `current` the
-// path of the open round. ForYou.next(path) names the next open round after `path`.
+// ForYou.mount(element) draws it and keeps it up to date. ForYou.next(path) names the next open round after `path`.
 const ForYou = (() => {
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
   const UNDO = 4000; // an answer in the list goes out after this time, so a wrong tap can be taken back
-  let root, base = '', current = '', data = null, drawn = '';
+  let root, base = '', data = null, drawn = '';
   const waiting = new Map(); // number -> { answer, at, timer }: tapped, not sent yet
   const open = new Set(); // numbers whose detail or note field is open
   // What the server does not have yet, by number: { note, answer, at }. It survives a reload and a time without network.
@@ -43,9 +42,11 @@ const ForYou = (() => {
   const title = r => '<div class="t">' + (isNew(r) ? '<span class="new" role="img" aria-label="new"></span>' : '') + esc(r.title) + '</div>';
   const meta = parts => { const m = parts.filter(Boolean).join(' · '); return m ? '<div class="m">' + m + '</div>' : ''; };
 
+  // The first picture of a page. Only the cards of a wide screen show it.
+  const picture = r => '<span class="im"' + (r.picture ? ' style="background-image:url(&quot;' + esc(base + r.url + r.picture.split('/').map(encodeURIComponent).join('/')) + '&quot;)"' : '') + '>' + (r.picture ? '' : 'No picture') + '</span>';
   function round(r) {
     const progress = r.picked ? r.picked + ' of ' + r.questions + ' answered, not sent' : r.questions ? plural(r.questions, 'question') : 'to read';
-    return '<a class="i' + (r.url === current ? ' cur" aria-current="page' : '') + '" href="' + esc(base + r.url) + '"><span class="n">' + r.n + '</span>' + title(r) +
+    return '<a class="i" href="' + esc(base + r.url) + '">' + picture(r) + '<span class="n">' + r.n + '</span>' + title(r) +
       '<span class="go" aria-hidden="true">›</span>' + meta([r.urgent && '<span class="urgent">Urgent</span>', progress, r.minutes + '\u00a0min']) + '</a>';
   }
 
@@ -88,11 +89,11 @@ const ForYou = (() => {
   function draw() {
     if (!root || !data) return;
     const { answer, todo, others, done } = data, count = answer.length + todo.length;
-    const minutes = [...answer, ...todo].reduce((sum, r) => sum + (r.minutes || 0), 0), fresh = [...answer, ...todo].filter(isNew).length;
-    const html = '<h1>For you</h1><div class="sum">' + (count ? count + ' open' + (minutes ? ' · about ' + minutes + ' min' : '') + (fresh ? ' · ' + fresh + ' new' : '')
-      : 'Nothing waits for you.') + '</div>' + group('Answer', answer, r => r.kind === 'round' ? round(r) : line(r)) + group('Do by hand', todo, line) +
+    const minutes = answer.reduce((sum, r) => sum + (r.minutes || 0), 0), fresh = [...answer, ...todo].filter(isNew).length;
+    const html = '<h1>For you</h1><div class="sum">' + (count ? count + ' open' + (minutes ? ' · about ' + minutes + ' min to answer' : '') + (fresh ? ' · ' + fresh + ' new' : '')
+      : 'Nothing waits for you.') + '</div>' + '<div class="answers">' + group('Answer', answer, r => r.kind === 'round' ? round(r) : line(r)) + '</div><div class="jobs">' + group('Do by hand', todo, line) +
       '<div class="folds">' + fold('Waiting for others', others, line, 'others') + fold('Done today', done, finished, 'done') +
-      '<a class="all" href="' + esc(base) + 'all">All pages</a></div>';
+      '<a class="all" href="' + esc(base) + 'all">All pages</a></div></div>';
     if (html === drawn) return;
     const field = document.activeElement?.closest?.('.fy textarea');
     root.innerHTML = drawn = html;
@@ -137,8 +138,8 @@ const ForYou = (() => {
   setInterval(refresh, 15000);
 
   return {
-    mount(element, options = {}) {
-      root = element; base = options.base || ''; current = options.current || '';
+    mount(element) {
+      root = element;
       root.classList.add('fy');
       read(); // the list can open long after the page
       for (const n in drafts) if (drafts[n].note && !drafts[n].answer) open.add('note' + n);
