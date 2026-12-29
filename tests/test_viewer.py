@@ -503,3 +503,15 @@ def test_an_answer_does_not_move_the_page(browser):
     page.wait_for_timeout(700)  # longer than a delayed jump would take
     assert page.evaluate("scrollY") == 40
     assert writes[0][1]["set"] == {"2": "A"}
+
+
+def test_the_phone_switch_stays_put_when_the_pictures_differ_in_height(browser):
+    page = browser.new_page(viewport={"width": 393, "height": 745}, is_mobile=True, has_touch=True)
+    load(page, [{"kind": "compare", "title": "Form", "before": {"img": "120.svg"}, "after": {"img": "844.svg"}}])
+    page.wait_for_function("[...document.querySelectorAll('article .vis img')].every(i => i.naturalWidth)")
+    tabs = page.locator("article .tabs")
+    tops = []
+    for side in ("Before", "After"):
+        tabs.get_by_role("button", name=side).tap()
+        tops.append(tabs.bounding_box()["y"])
+    assert tops[0] == tops[1] < page.locator("article .vis:visible").first.bounding_box()["y"]

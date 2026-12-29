@@ -199,11 +199,10 @@ textarea { scroll-margin-block: calc(var(--header) + 12px) calc(var(--thumb) + 1
 .cards .txt, .cards .notes { margin-inline: var(--frame); }
 .shot .frame { pointer-events: none; }
 .shot { display: block; width: 100%; overflow: hidden; }
-.cmp { scroll-margin-top: var(--header); }
 .cmp:not(.variants) .tabs { display: none; }
 @media (max-width: 799px) {
   .cmp:not(.variants) .fig.inactive { visibility: hidden; height: 0; overflow: hidden; }
-  .cmp:not(.variants) .tabs { display: flex; }
+  .cmp:not(.variants) .tabs { display: flex; order: -1; } /* above the pictures, so it stays put when their heights differ */
   .cmp .tabs { margin: 8px var(--frame); padding: 4px; border-radius: 14px; background: var(--line); }
   .cmp .tabs button { flex: 1; }
   .cmp .tabs [aria-pressed=true] { background: var(--card); box-shadow: none; }
@@ -1288,7 +1287,7 @@ function switches(b) {
   const labels = variants ? visuals(b).map((_, j) => viewLabel(b, j)) : ['Before', 'After'];
   return (variants ? '<div class="tabs views" role="group" aria-label="View variant">' + (labels[0].length < 3 ? '<span>View</span>' : '') : '<div class="tabs">') +
     labels.map((name, j) => '<button' + (variants ? ' aria-label="View ' + esc(viewName(b, j)) + '"' : '') +
-      ' onclick="switchSide(' + j + ', this.closest(&quot;.cmp, dialog&quot;), this)">' + esc(name) + '</button>').join('') + '</div>';
+      ' onclick="switchSide(' + j + ', this.closest(&quot;.cmp, dialog&quot;))">' + esc(name) + '</button>').join('') + '</div>';
 }
 
 // The text of each picture in `shown`: name, description and marks. switchSide() shows the one for the visible picture.
@@ -1340,7 +1339,7 @@ function centre(mark) {
   if (pane && fig) pane.scrollTo(fig.offsetWidth * mark.x / 100 - pane.clientWidth / 2, fig.offsetHeight * mark.y / 100 - pane.clientHeight / 2);
 }
 
-function switchSide(side, root = viewer, button = null) {
+function switchSide(side, root = viewer) {
   // Closing an enlarged variant returns to that same mock in the feed.
   if (root === viewer && root.querySelector('.variants')) {
     switchSide(side, articles[+viewer.dataset.i].querySelector('.variants'));
@@ -1352,10 +1351,6 @@ function switchSide(side, root = viewer, button = null) {
   root.querySelectorAll('.descriptions > div').forEach((el, j) => el.classList.toggle('inactive', j !== side));
   root.querySelectorAll('.fig').forEach((el, j) => el.classList.toggle('inactive', j !== side));
   if (root === viewer) root.querySelector('.stamp').innerHTML = sha(VIS[root.querySelectorAll('.vis')[side].id].v.commit ?? '');
-  // A shorter image can put the phone switch above the header. Keep the comparison in view.
-  if (root !== viewer && !root.matches('.variants') && button && button.getBoundingClientRect().top < document.getElementById('nav').offsetHeight) {
-    root.scrollIntoView({ block: 'start' });
-  }
   root.querySelectorAll('.tabs button').forEach((el, j) => el.setAttribute('aria-pressed', j === side));
 }
 function clearViewer() {
