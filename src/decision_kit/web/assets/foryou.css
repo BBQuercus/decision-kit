@@ -46,6 +46,8 @@
 @media (min-width: 1280px) {
   .fy { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 0 28px; align-content: start; }
   .fy :is(h1, .sum) { grid-column: 1 / -1; }
+  .fy .answers:empty { display: none; }
+  .fy .answers:empty + .jobs { grid-column: 1 / -1; max-width: 720px; } /* no page waits: the jobs start at the left */
   .fy .answers .g { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; background: none; border-radius: 0; overflow: visible; }
   .fy .answers .i { border: 0; border-radius: 14px; background: var(--card); overflow: hidden; align-content: start; }
   .fy a.i:hover { outline: 2px solid var(--line); }
