@@ -73,7 +73,11 @@ main, .bar { max-width: 1050px; margin: auto; }
   .thumb .choice b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 600; }
   .thumb .choice:nth-child(3), .thumb .choice:has(~ .choice:nth-child(3)), .thumb .choice:nth-child(3) ~ .choice { padding-inline: 4px; font-size: 12.5px; line-height: 1.1; }
   .thumb .choice:nth-child(3) b, .thumb .choice:has(~ .choice:nth-child(3)) b, .thumb .choice:nth-child(3) ~ .choice b { -webkit-line-clamp: 3; }
-  nav .saved:not(.err) { top: calc(env(safe-area-inset-top) + 16px); } /* in the header, not on the text */
+  nav .saved:not(.err) { top: calc(env(safe-area-inset-top) + 16px); } /* in the header, in place of the title */
+  nav:has(.saved.show:not(.err)) .bar strong { visibility: hidden; }
+  /* Four or five names do not fit: the letters stay, and screen readers keep the names. */
+  .thumb > div:has(.choice:nth-child(4)) .name { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .thumb > div:has(.choice:nth-child(4)) b { font-size: 16px; }
   body:has(textarea:focus) .thumb { display: none; } /* the keyboard needs the room */
 }
 /* A wide screen shows the blocks of this page at the left, with the answers. L hides them. */
@@ -1104,7 +1108,7 @@ function choices(b, i) {
 const answerButtons = (b, i) => b.options.map((o, j) => {
   const l = L(j), picked = picks[i + 1] === l;
   return '<button class="choice' + (picked ? ' on' : suggest(i) === l ? ' sug' : '') + '" aria-pressed="' + picked + '" onclick="choose(' + i + ',\'' + l + '\')"><b>' +
-    l + ' · ' + esc(o.name) + (b.recommend === l ? ' <span class="star">★</span>' : '') + '</b></button>';
+    l + '<span class="name"> · ' + esc(o.name) + '</span>' + (b.recommend === l ? ' <span class="star">★</span>' : '') + '</b></button>';
 }).join('');
 
 function recommendation(b) {
