@@ -202,7 +202,7 @@ textarea { scroll-margin-block: calc(var(--header) + 12px) calc(var(--thumb) + 1
 .cmp:not(.variants) .tabs { display: none; }
 @media (max-width: 799px) {
   .cmp:not(.variants) .fig.inactive { visibility: hidden; height: 0; overflow: hidden; }
-  .cmp:not(.variants) .tabs { display: flex; order: -1; } /* above the pictures, so it stays put when their heights differ */
+  .cmp:not(.variants) .tabs { display: flex; }
   .cmp .tabs { margin: 8px var(--frame); padding: 4px; border-radius: 14px; background: var(--line); }
   .cmp .tabs button { flex: 1; }
   .cmp .tabs [aria-pressed=true] { background: var(--card); box-shadow: none; }
@@ -358,6 +358,7 @@ dialog[open] { display: flex; flex-direction: column; }
 @media (max-width: 359px) {
   .cmp .tabs.views { margin-inline: 8px; }
   .tabs.views { gap: 2px; font-size: 14px; }
+  .thumb > div:has(.choice:nth-child(3)) .name { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 }
 #rounds { width: min(100%, 580px); }
 #rounds input { font: inherit; font-size: 16px; color: inherit; background: var(--hl); padding: 12px;
@@ -1149,9 +1150,9 @@ function block(b, i) {
       // Two thin strips, such as a toolbar, stand one above the other: side by side they get too small.
       const thin = v => SIZES[v.img]?.[0] > 4 * SIZES[v.img]?.[1];
       body = '<div class="cmp' + fit + (thin(b.before) && thin(b.after) ? ' strips' : '') + '">' +
+        switches(b) + // above the pictures, so it stays put when their heights differ
         visual(b.before, dev, 1, b.before.label || 'Before', open(0), true) +
-        visual(b.after, dev, afterFirst, b.after.label || 'After', open(1), true) +
-        switches(b) + '</div>';
+        visual(b.after, dev, afterFirst, b.after.label || 'After', open(1), true) + '</div>';
     }
     body += notes(b.before, 1) + notes(b.after, afterFirst);
   } else {
