@@ -71,6 +71,13 @@ main, .bar { max-width: 1050px; margin: auto; }
   .thumb .choice { background: var(--hl); white-space: normal; }
   .thumb .choice.on { background: var(--pick-bg); }
   .thumb .choice b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 600; }
+  .thumb .choice:nth-child(3), .thumb .choice:has(~ .choice:nth-child(3)), .thumb .choice:nth-child(3) ~ .choice { padding-inline: 4px; font-size: 12.5px; line-height: 1.1; }
+  .thumb .choice:nth-child(3) b, .thumb .choice:has(~ .choice:nth-child(3)) b, .thumb .choice:nth-child(3) ~ .choice b { -webkit-line-clamp: 3; }
+  nav .saved:not(.err) { top: calc(env(safe-area-inset-top) + 16px); } /* in the header, in place of the title */
+  nav:has(.saved.show:not(.err)) .bar strong { visibility: hidden; }
+  /* Four or five names do not fit: the letters stay, and screen readers keep the names. */
+  .thumb > div:has(.choice:nth-child(4)) .name { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .thumb > div:has(.choice:nth-child(4)) b { font-size: 16px; }
   body:has(textarea:focus) .thumb { display: none; } /* the keyboard needs the room */
 }
 /* A wide screen shows the blocks of this page at the left, with the answers. L hides them. */
@@ -109,7 +116,7 @@ article { scroll-margin-top: var(--header); padding: 22px var(--frame); }
 .change { margin-top: 8px; font-weight: 650; }
 h1, .copy h2 { font-size: 24px; line-height: 1.2; letter-spacing: -.035em; margin: 8px 0; }
 .q { margin-bottom: 10px; }
-.detail { padding: 12px 14px; background: var(--hl); border-radius: 6px; margin: 12px 0; }
+.detail { padding: 12px 14px; background: var(--hl); border-radius: 6px; margin: 12px 0; overflow-x: auto; }
 .detail > :first-child { margin-top: 0; }
 .detail > :last-child { margin-bottom: 0; }
 .detail :is(img, video, iframe, table) { max-width: 100%; }
@@ -121,7 +128,7 @@ h1, .copy h2 { font-size: 24px; line-height: 1.2; letter-spacing: -.035em; margi
 .choice { display: flex; align-items: center; justify-content: center; gap: 6px; flex: 1 1 auto; min-width: 0; min-height: 47px;
   padding: 10px; background: var(--card); border: 1px solid transparent; border-radius: 12px; }
 .choice small { display: block; color: var(--muted); font-weight: 400; }
-.choices:has(small) .choice { flex-basis: 100%; justify-content: space-between; text-align: left; padding-inline: 14px; }
+article .choice { flex-basis: 100%; justify-content: space-between; text-align: left; padding-inline: 14px; }
 .radio { width: 14px; height: 14px; flex: none; order: 1; }
 .choice.sug { border-style: dashed; border-color: var(--star); }
 .choice.on, .tabs [aria-pressed=true] { color: var(--ok); background: var(--pick-bg); border-color: var(--ok); box-shadow: inset 0 0 0 .5px var(--ok); }
@@ -132,7 +139,7 @@ h1, .copy h2 { font-size: 24px; line-height: 1.2; letter-spacing: -.035em; margi
 .end button[aria-pressed=true] { color: var(--star); }
 .end:has([open]) { flex-wrap: wrap; gap: 0; }
 .end details[open] { width: 100%; }
-textarea { display: block; width: 100%; min-height: 66px; max-height: 50dvh; field-sizing: content; font: 16px/1.4 system-ui; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
+textarea { scroll-margin-block: calc(var(--header) + 12px) calc(var(--thumb) + 12px); display: block; width: 100%; min-height: 66px; max-height: 50dvh; field-sizing: content; font: 16px/1.4 system-ui; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
 /* Keep the last decision and Review together, with room to scroll it up to the header. */
 .last { min-height: calc(100dvh - var(--header) - var(--thumb)); }
 
@@ -180,25 +187,23 @@ textarea { display: block; width: 100%; min-height: 66px; max-height: 50dvh; fie
 .steps li { display: flex; align-items: center; gap: 10px; }
 .steps i { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-style: normal; color: var(--card); background: var(--ok); font-size: 14px; }
 .steps .now i { background: none; border: 2px solid var(--star); }
-.steps time { margin-left: auto; color: var(--muted); font-weight: 400; }
+.steps time { flex: none; white-space: nowrap; margin-left: auto; color: var(--muted); font-weight: 400; }
 .after { display: grid; gap: 8px; margin: 18px 0 12px; }
 
 .fig { margin: 0; min-width: 0; }
-.side { min-height: 36px; justify-content: space-between; padding: 0 var(--frame); }
+.side { flex-wrap: wrap; column-gap: 8px; row-gap: 0; min-height: 36px; justify-content: space-between; padding: 0 var(--frame); }
 .side button { color: var(--muted); min-height: 44px; }
 .cmp, .cards { margin: 0 calc(-1 * var(--frame)); display: grid; grid-template-columns: minmax(0, 1fr); }
+.solo .side { padding-inline: 0; }
 .cards small { display: block; padding: 0 var(--frame) 6px; }
 .cards .txt, .cards .notes { margin-inline: var(--frame); }
 .shot .frame { pointer-events: none; }
 .shot { display: block; width: 100%; overflow: hidden; }
-/* On phones the switch follows the image until its lower edge is in view. */
-.cmp { scroll-margin-top: var(--header); }
 .cmp:not(.variants) .tabs { display: none; }
 @media (max-width: 799px) {
   .cmp:not(.variants) .fig.inactive { visibility: hidden; height: 0; overflow: hidden; }
   .cmp:not(.variants) .tabs { display: flex; }
-  .cmp .tabs { position: sticky; bottom: calc(var(--thumb) + 4px); z-index: 1;
-    margin: 8px var(--frame); padding: 4px; border-radius: 14px; background: var(--line); }
+  .cmp .tabs { margin: 8px var(--frame); padding: 4px; border-radius: 14px; background: var(--line); }
   .cmp .tabs button { flex: 1; }
   .cmp .tabs [aria-pressed=true] { background: var(--card); box-shadow: none; }
 }
@@ -240,6 +245,7 @@ body.nomarks svg.marks, .vis.peek svg.marks { opacity: 0; }
   .actions { grid-column: 1; position: sticky; top: calc(var(--header) + 12px); }
   .extras { grid-column: 2; }
   article .choices { flex-direction: column; }
+  article .choice { flex-basis: auto; }
   :is(article, #viewer) .choice { justify-content: space-between; text-align: left; padding-inline: 16px; }
   .cmp, .cards { margin: 0; gap: 24px; grid-template-columns: repeat(2,minmax(0,1fr)); }
   .cards { grid-template-columns: repeat(auto-fit,minmax(min(100%,200px),1fr)); }
@@ -254,6 +260,7 @@ body.nomarks svg.marks, .vis.peek svg.marks { opacity: 0; }
   /* Without a picture, the text and the details take the free space too. */
   article .view:empty { display: none; }
   article:has(.view:empty) :is(.copy, .extras) { grid-column: 1 / 3; max-width: 780px; }
+  article:has(.view:empty) .actions { position: static; } /* the details stand under the answers, not beside them */
   .cmp.strips { grid-template-columns: minmax(0,1fr); gap: 8px; }
 }
 /* With little room beside the answers, two wide mocks get too small: they stand one above the other. fitCompare()
@@ -310,7 +317,7 @@ dialog[open] { display: flex; flex-direction: column; }
 #viewer .descriptions > div { max-height: 40dvh; overflow: auto; }
 .tabs.views { background: var(--line); border-radius: 14px; padding: 4px; gap: 4px; font-weight: 600; }
 .tabs.views span { padding-inline: 4px; white-space: nowrap; }
-.tabs.views button, #viewer .tabs.views button { flex: 1; min-width: 44px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tabs.views button, #viewer .tabs.views button { flex: 1; min-width: 44px; padding: 0 6px; overflow: hidden; font-size: 14px; line-height: 1.15; }
 .tabs.views button[aria-pressed=true] { background: var(--ink); color: var(--bg); box-shadow: none; }
 .pick-label { font-weight: 600; margin: 10px 0 4px; }
 .pick-label + .choices { margin-top: 0; }
@@ -340,16 +347,18 @@ dialog[open] { display: flex; flex-direction: column; }
   #viewer .choices { flex-flow: row nowrap; margin: 0; }
   #viewer .choice { min-height: 44px; padding: 4px 6px; }
   #viewer .choice small, #viewer .choice .radio { display: none; }
-  #viewer .choice b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 14px; }
+  #viewer .choice b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 13px; line-height: 1.15; }
   /* The letters stand twice: above to look, below to answer. */
-  #viewer .pick-label + .choices::before { content: 'Pick'; align-self: center; font-weight: 600; padding-inline: 4px 2px; }
+  #viewer .pick-label + .choices::before { content: 'Pick'; flex: none; white-space: nowrap; align-self: center; font-weight: 600; padding-inline: 4px 2px; }
   /* With four or five answers, keep the full names available to screen readers. */
   #viewer .pick-label + .choices:has(.choice:nth-child(4)) b span:not(.star) { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
   .cmp .descriptions { margin-inline: var(--frame); }
+  .tabs.views button, #viewer .tabs.views button { font-size: 13px; padding-inline: 2px; }
 }
 @media (max-width: 359px) {
   .cmp .tabs.views { margin-inline: 8px; }
   .tabs.views { gap: 2px; font-size: 14px; }
+  .thumb > div:has(.choice:nth-child(3)) .name { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 }
 #rounds { width: min(100%, 580px); }
 #rounds input { font: inherit; font-size: 16px; color: inherit; background: var(--hl); padding: 12px;
@@ -1099,7 +1108,7 @@ function choices(b, i) {
 const answerButtons = (b, i) => b.options.map((o, j) => {
   const l = L(j), picked = picks[i + 1] === l;
   return '<button class="choice' + (picked ? ' on' : suggest(i) === l ? ' sug' : '') + '" aria-pressed="' + picked + '" onclick="choose(' + i + ',\'' + l + '\')"><b>' +
-    l + ' · ' + esc(o.name) + (b.recommend === l ? ' <span class="star">★</span>' : '') + '</b></button>';
+    l + '<span class="name"> · ' + esc(o.name) + '</span>' + (b.recommend === l ? ' <span class="star">★</span>' : '') + '</b></button>';
 }).join('');
 
 function recommendation(b) {
@@ -1141,9 +1150,9 @@ function block(b, i) {
       // Two thin strips, such as a toolbar, stand one above the other: side by side they get too small.
       const thin = v => SIZES[v.img]?.[0] > 4 * SIZES[v.img]?.[1];
       body = '<div class="cmp' + fit + (thin(b.before) && thin(b.after) ? ' strips' : '') + '">' +
+        switches(b) + // above the pictures, so it stays put when their heights differ
         visual(b.before, dev, 1, b.before.label || 'Before', open(0), true) +
-        visual(b.after, dev, afterFirst, b.after.label || 'After', open(1), true) +
-        switches(b) + '</div>';
+        visual(b.after, dev, afterFirst, b.after.label || 'After', open(1), true) + '</div>';
     }
     body += notes(b.before, 1) + notes(b.after, afterFirst);
   } else {
@@ -1175,7 +1184,7 @@ function openNote(i, e) {
   const field = details.querySelector('textarea');
   grow(field);
   field.focus({ preventScroll: true });
-  field.scrollIntoView({ block: 'center' });
+  field.scrollIntoView({ block: 'nearest' });
 }
 // The field grows with the text. Browsers without field-sizing need the height by hand.
 function grow(field) {
@@ -1263,10 +1272,10 @@ function moveTo(i) {
   } else go(i);
 }
 
-// Start after the block `from`, then wrap to earlier open decisions.
-function nextOpen(from = null) {
+// Start after the active block, then wrap to earlier open decisions.
+function nextOpen() {
   // From the very top, the first block counts too.
-  from ??= !viewer.open && articles[0]?.getBoundingClientRect().top > innerHeight / 3 ? -1 : activeBlock();
+  const from = !viewer.open && articles[0]?.getBoundingClientRect().top > innerHeight / 3 ? -1 : activeBlock();
   for (let step = 1; step <= articles.length; step++) {
     const i = (from + step) % articles.length;
     if (isOpen(i)) return moveTo(i);
@@ -1279,7 +1288,7 @@ function switches(b) {
   const labels = variants ? visuals(b).map((_, j) => viewLabel(b, j)) : ['Before', 'After'];
   return (variants ? '<div class="tabs views" role="group" aria-label="View variant">' + (labels[0].length < 3 ? '<span>View</span>' : '') : '<div class="tabs">') +
     labels.map((name, j) => '<button' + (variants ? ' aria-label="View ' + esc(viewName(b, j)) + '"' : '') +
-      ' onclick="switchSide(' + j + ', this.closest(&quot;.cmp, dialog&quot;), this)">' + esc(name) + '</button>').join('') + '</div>';
+      ' onclick="switchSide(' + j + ', this.closest(&quot;.cmp, dialog&quot;))">' + esc(name) + '</button>').join('') + '</div>';
 }
 
 // The text of each picture in `shown`: name, description and marks. switchSide() shows the one for the visible picture.
@@ -1331,7 +1340,7 @@ function centre(mark) {
   if (pane && fig) pane.scrollTo(fig.offsetWidth * mark.x / 100 - pane.clientWidth / 2, fig.offsetHeight * mark.y / 100 - pane.clientHeight / 2);
 }
 
-function switchSide(side, root = viewer, button = null) {
+function switchSide(side, root = viewer) {
   // Closing an enlarged variant returns to that same mock in the feed.
   if (root === viewer && root.querySelector('.variants')) {
     switchSide(side, articles[+viewer.dataset.i].querySelector('.variants'));
@@ -1343,10 +1352,6 @@ function switchSide(side, root = viewer, button = null) {
   root.querySelectorAll('.descriptions > div').forEach((el, j) => el.classList.toggle('inactive', j !== side));
   root.querySelectorAll('.fig').forEach((el, j) => el.classList.toggle('inactive', j !== side));
   if (root === viewer) root.querySelector('.stamp').innerHTML = sha(VIS[root.querySelectorAll('.vis')[side].id].v.commit ?? '');
-  // A shorter image can put the phone switch above the header. Keep the comparison in view.
-  if (root !== viewer && !root.matches('.variants') && button && button.getBoundingClientRect().top < document.getElementById('nav').offsetHeight) {
-    root.scrollIntoView({ block: 'start' });
-  }
   root.querySelectorAll('.tabs button').forEach((el, j) => el.setAttribute('aria-pressed', j === side));
 }
 function clearViewer() {
@@ -1748,15 +1753,10 @@ function pick(i, letter) {
   save('picks', { [k]: picks[k] || null });
 }
 
-// A tap on an answer. A new answer leads to the next open question after a moment. The page stays where it is when the
-// human moves on their own, writes a note, or changes an earlier answer. An update that is not to ship needs a reason.
+// A tap on an answer. The page stays where it is. An update that is not to ship needs a reason, so its note opens.
 function choose(i, letter) {
-  const first = isOpen(i), reason = isUpdate(R.blocks[i]) && !/^ship\b/i.test(R.blocks[i].options[letterAt(letter)].name);
   pick(i, letter);
-  if (reason && !noteText[i + 1]) return openNote(i);
-  if (!first || reason || noteText[i + 1]) return;
-  const at = navigation;
-  setTimeout(() => { if (navigation === at && !document.activeElement.matches('textarea')) nextOpen(i); }, 450);
+  if (isUpdate(R.blocks[i]) && !/^ship\b/i.test(R.blocks[i].options[letterAt(letter)].name) && !noteText[i + 1]) openNote(i);
 }
 
 function updateChoices(i) {

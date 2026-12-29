@@ -72,6 +72,7 @@ def test_viewing_variants_keeps_the_frame_and_answer_separate(browser, touch):
 
     feed = page.locator("article")
     page.wait_for_function("[...document.querySelectorAll('article img')].every(i => i.naturalWidth)")
+    feed.locator(".tabs").evaluate("el => el.scrollIntoView({ block: 'center' })")
     initial = frame(feed)
     activate(feed.get_by_role("button", name="View B"))
     assert frame(feed) == pytest.approx(initial, abs=1)
@@ -285,32 +286,6 @@ def test_a_very_wide_window_shows_every_picture_of_a_question_at_once(browser):
     page.close()
 
 
-def test_a_first_answer_leads_to_the_next_open_question_but_a_note_or_a_change_stays(browser):
-    page = browser.new_page(viewport={"width": 1470, "height": 836})
-    ask = {"kind": "question", "title": "Ship", "question": "Why? " * 300, "options": [{"name": "Yes"}, {"name": "No"}]}
-    load(page, [ask] * 4)  # the first block has a note
-    stay = "new Promise(done => setTimeout(() => done(activeBlock()), 700))"
-    page.keyboard.press("a")
-    assert page.evaluate(stay) == 0
-    page.keyboard.press("ArrowDown")
-    page.wait_for_function("activeBlock() === 1")
-    page.keyboard.press("a")
-    page.wait_for_function("activeBlock() === 2")
-    page.keyboard.press("ArrowUp")
-    page.wait_for_function("activeBlock() === 1")
-    page.keyboard.press("b")
-    assert page.evaluate(stay) == 1
-    page.close()
-
-
-def test_an_answer_below_the_active_block_leads_on_from_there(browser):
-    page = browser.new_page(viewport={"width": 1470, "height": 836})
-    load(page, [{"kind": "question", "title": "Ship", "options": [{"name": "Yes"}]}] * 12)
-    page.locator("article .choice").nth(2).click()  # block 1 is still the active one
-    page.wait_for_function("activeBlock() === 3")
-    page.close()
-
-
 def test_a_note_alone_can_be_sent_until_it_is_cleared(browser):
     page = browser.new_page()
     load(page, [{"kind": "info", "title": "News", "body": "<p>Text</p>"}])  # it has a note
@@ -336,9 +311,11 @@ def test_a_phone_answers_from_the_bar_at_the_bottom(browser):
     page.evaluate("go(1)")
     page.wait_for_function("activeBlock() === 1")
     bar.get_by_role("button", name="B · No").tap()
-    page.wait_for_function("activeBlock() === 2")
     page.evaluate("saving")
     assert writes == [("picks", {"set": {"2": "B"}, "was": {"2": None}})]
+    assert bar.locator("[aria-pressed=true]").inner_text() == "B · No"
+    bar.get_by_role("button", name="Next").tap()
+    page.wait_for_function("activeBlock() === 2")
     assert bar.locator("[aria-pressed=true]").count() == 0  # the bar has the answers of the next question now
     page.close()
 
@@ -499,3 +476,42 @@ def test_what_explains_an_answer_opens_below_it(browser):
     )
     assert choice < proof
     page.close()
+
+
+@pytest.mark.parametrize("width", [820, 1470])
+def test_open_details_never_lie_under_the_answers(browser, width):
+    page = browser.new_page(viewport={"width": width, "height": 700})
+    details = [{"label": "List", "body": "<p>One line</p>" * 60}]
+    options = [{"name": "Yes"}, {"name": "No"}]
+    load(page, [{"kind": "question", "title": "Complete?", "why": "Because", "options": options, "details": details}])
+    page.locator("details.extra summary").click()
+    for y in (0, 300, 900):
+        gap = page.evaluate(
+            """y => { scrollTo(0, y); const box = s => document.querySelector(s).getBoundingClientRect();
+            return box('.extras').top - box('.actions').bottom; }""",
+            y,
+        )
+        assert gap >= 0
+
+
+def test_an_answer_does_not_move_the_page(browser):
+    page = browser.new_page(viewport={"width": 393, "height": 745}, is_mobile=True, has_touch=True)
+    options = [{"name": "Yes"}, {"name": "No"}]
+    writes = load(page, [{"kind": "question", "title": f"Question {n}", "options": options} for n in range(6)])
+    page.evaluate("scrollTo(0, 40)")
+    page.locator("article").nth(1).locator(".choice").first.tap()
+    page.wait_for_timeout(700)  # longer than a delayed jump would take
+    assert page.evaluate("scrollY") == 40
+    assert writes[0][1]["set"] == {"2": "A"}
+
+
+def test_the_phone_switch_stays_put_when_the_pictures_differ_in_height(browser):
+    page = browser.new_page(viewport={"width": 393, "height": 745}, is_mobile=True, has_touch=True)
+    load(page, [{"kind": "compare", "title": "Form", "before": {"img": "120.svg"}, "after": {"img": "844.svg"}}])
+    page.wait_for_function("[...document.querySelectorAll('article .vis img')].every(i => i.naturalWidth)")
+    tabs = page.locator("article .tabs")
+    tops = []
+    for side in ("Before", "After"):
+        tabs.get_by_role("button", name=side).tap()
+        tops.append(tabs.bounding_box()["y"])
+    assert tops[0] == tops[1] < page.locator("article .vis:visible").first.bounding_box()["y"]
