@@ -16,8 +16,8 @@ def browser():
             yield chromium
 
 
-def load(page, blocks, sizes=None):
-    """Serve synthetic mocks and capture any write without running a server."""
+def load(page, blocks, sizes=None, edit=None):
+    """Serve synthetic mocks and capture any write without running a server. `edit` changes the page before it loads."""
     writes = []
 
     def respond(route):
@@ -26,7 +26,8 @@ def load(page, blocks, sizes=None):
         if request.method != "GET":
             writes.append((path, request.post_data_json))
         elif not path:
-            return route.fulfill(path=APP, content_type="text/html")
+            html = APP.read_text()
+            return route.fulfill(body=edit(html) if edit else html, content_type="text/html")
         elif path == "round.json":
             return route.fulfill(json={"title": "Layouts", "blocks": blocks})
         elif path == "sizes":
@@ -435,6 +436,33 @@ def test_a_resize_keeps_the_target_of_a_jump_active(browser):
     page.set_viewport_size({"width": 1280, "height": 900})
     page.evaluate("new Promise(done => setTimeout(done, 200))")  # a late scroll event must not change it either
     assert page.evaluate("activeBlock()") == 2
+    page.close()
+
+
+def test_the_browser_bar_of_a_phone_does_not_move_the_page(browser):
+    """The bar shrinks the window when the reader scrolls up. svh is the height with the bar, so it stays 664 px."""
+    page = browser.new_page(viewport={"width": 390, "height": 745}, is_mobile=True, has_touch=True)
+    pair = {"kind": "compare", "title": "Pair", "before": {"img": "844.svg"}, "after": {"img": "844.svg"}}
+    shot = {"kind": "question", "title": "Shot", "visual": {"img": "844.svg"}, "options": [{"name": "Yes"}]}
+    mock = {
+        "kind": "pick",
+        "title": "Mock",
+        "options": [{"name": "One", "img": "844.svg"}, {"name": "Two", "src": "b.html"}],
+    }
+    # Safari does not hold the page in place when something above it changes its height.
+    safari = "<style>* { overflow-anchor: none }</style></head>"
+
+    def edit(html):
+        return html.replace("100svh", "664px").replace("</head>", safari, 1)
+
+    load(page, [pair, shot, mock] * 3, {"844.svg": [390, 844]}, edit)
+    top = "document.querySelectorAll('article')[7].getBoundingClientRect().top"
+    page.evaluate("document.querySelectorAll('article')[7].scrollIntoView()")
+    page.wait_for_function("document.querySelectorAll('article')[7].querySelector('img').naturalWidth")
+    before = page.evaluate(top)
+    page.set_viewport_size({"width": 390, "height": 664})
+    page.evaluate("new Promise(done => setTimeout(done, 200))")
+    assert abs(page.evaluate(top) - before) < 1
     page.close()
 
 
